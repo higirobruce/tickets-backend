@@ -55,6 +55,27 @@ describe("ticket codes", () => {
   });
 });
 
+describe("many buyers at once", () => {
+  it("all get their tickets, none sharing a code or number", async () => {
+    const owner = await registerOrganiser();
+    const { body: event } = await api().post("/events").set(bearer(owner.token)).send(eventBody());
+    const batches = await Promise.all(
+      Array.from({ length: 40 }, () => issueTickets({ quantity: 3, event: event._id, ticketPackage: event.packages[0] }))
+    );
+    const tickets: any[] = batches.flat();
+    expect(tickets).toHaveLength(120);
+    expect(new Set(tickets.map((t) => t.code)).size).toBe(120);
+    expect(new Set(tickets.map((t) => t.number)).size).toBe(120);
+  });
+
+  it("the database itself refuses a repeated code or number", async () => {
+    const { ticket } = await sold();
+    for (const copy of [{ code: ticket.code, number: 1 }, { code: "ZZZZZZZZ", number: ticket.number }]) {
+      await expect(ticketModel.create({ ...copy, qrCode: "x" })).rejects.toMatchObject({ code: 11000 });
+    }
+  });
+});
+
 describe("someone who does not hold a ticket", () => {
   it("cannot reach it by its number, signed in or not", async () => {
     const { owner, ticket } = await sold();

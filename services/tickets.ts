@@ -1,5 +1,5 @@
+import crypto from "crypto";
 import QRCode from "qrcode";
-import { ticketModel } from "../models/tickets";
 import { eventModel } from "../models/events";
 import createTicket from "../controllers/controllerTickets";
 import sendMessage from "../services/sms";
@@ -9,9 +9,8 @@ import { ticketText } from "./sms/templates";
 import { emailConfigured, sendTicketEmail } from "./email";
 import { newTicketCode, ticketKey, ticketRef, type TicketName } from "./ticketCodes";
 
-export const TICKET_NUMBER_START = 10000000;
 const DUPLICATE_KEY = 11000;
-const MAX_NUMBER_RETRIES = 5;
+const MAX_CODE_RETRIES = 5;
 
 export function backendUrl() {
   return (process.env.TICKETS_BCKEND_URL || "http://localhost:8081").replace(/\/$/, "");
@@ -28,10 +27,11 @@ export function validateUrl(key: string, showOnly = false) {
   return showOnly ? `${base}?showOnly=1` : base;
 }
 
-export async function nextTicketNumber() {
-  const last = await ticketModel.findOne().sort({ number: -1 }).select("number");
-  return Math.max(TICKET_NUMBER_START, (last?.number ?? 0) + 1);
-}
+/**
+ * An internal key, never shown. Random, so tickets issued at the same moment do not compete for it,
+ * and far above the numbers of older tickets, which counted up from 10,000,000.
+ */
+const newTicketNumber = () => crypto.randomInt(1_000_000_000, 2 ** 47);
 
 export function ticketSms(eventTitle: string | undefined, ticket: TicketName, ticketPackage: any, language: Language = "fr") {
   return ticketText(language, {
@@ -114,8 +114,8 @@ export async function issueTickets(options: IssueOptions) {
 }
 
 async function createWithFreshCode(fields: any) {
-  for (let attempt = 0; attempt < MAX_NUMBER_RETRIES; attempt++) {
-    const number = await nextTicketNumber();
+  for (let attempt = 0; attempt < MAX_CODE_RETRIES; attempt++) {
+    const number = newTicketNumber();
     const code = newTicketCode();
     const qrCode = await QRCode.toDataURL(validateUrl(code));
     try {

@@ -185,7 +185,7 @@ export async function settlePayment(payment: any, result: StatusResult): Promise
   const share = paid === undefined || paid === null ? undefined : paid / claimed.quantity;
   try {
     // A crash mid-issue leaves some tickets behind; reuse them so a retry never issues twice.
-    const existing = await ticketModel.find({ momoRef: refId }).sort({ number: 1 });
+    const existing = await ticketModel.find({ momoRef: refId }).sort({ createdAt: 1, _id: 1 });
     const shortfall = Math.max(0, claimed.quantity - existing.length);
     const created = shortfall === 0 ? [] : await ticketService.issueTickets({
       quantity: shortfall,

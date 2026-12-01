@@ -5,7 +5,7 @@ export { Currencies, Statuses, packageSchema };
 
 export const ticketSchema = new mongoose.Schema(
   {
-    /** Counts up. Names only the tickets sold before `code`; never accepted for the others. */
+    /** An internal key. It names only tickets sold before `code`; never accepted for the others. */
     number: {
       type: Number,
       unique: true,

@@ -97,7 +97,7 @@ function csvCell(value: any) {
 router.get("/:id/attendees.csv", ensureUserAuthorized, async (req, res) => {
   const event = await loadManagedEvent(req, res);
   if (!event) return;
-  const tickets = await ticketModel.find({ event: event._id }).sort({ number: 1 });
+  const tickets = await ticketModel.find({ event: event._id }).sort({ createdAt: 1, _id: 1 });
   const rows = [["ticket", "package", "status", "phone", "buyer", "email", "amount", "currency", "purchased_at", "checked_in_at"]];
   for (const t of tickets as any[]) {
     rows.push([
