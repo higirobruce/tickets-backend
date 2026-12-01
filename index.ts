@@ -5,6 +5,8 @@ import { jwtSecret } from "./middleware/auth";
 import { enabledProviderIds, enabledProviders } from "./services/providers/registry";
 import { ProviderConfigError } from "./services/providers/types";
 import { smsRoutes } from "./services/sms/routes";
+import { fillMissingSlugs } from "./services/slugs";
+import { eventModel } from "./models/events";
 
 const PORT = process.env.PORT || 8081;
 
@@ -38,7 +40,15 @@ if (!process.env.VITEST) {
 mongoose.connect(mongoDB);
 const db = mongoose.connection;
 db.on("error", console.error.bind(console, "MongoDB connection error:"));
-db.once("open", () => console.log("connected to db"));
+db.once("open", async () => {
+  console.log("connected to db");
+  try {
+    const filled = await fillMissingSlugs(eventModel);
+    if (filled) console.log(`Gave ${filled} event(s) a web address (slug)`);
+  } catch (err) {
+    console.error("Could not give events their slugs:", err);
+  }
+});
 
 app.listen(PORT, () => {
   console.log(`⚡️[server]: Server is running at ${PORT}`);

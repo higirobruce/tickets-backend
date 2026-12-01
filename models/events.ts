@@ -1,9 +1,12 @@
 import mongoose from "mongoose";
 import { Currencies, Statuses, packageSchema } from "./shared";
+import { freeSlug } from "../services/slugs";
 
 export { Currencies, Statuses, packageSchema };
 
 export const eventSchema = new mongoose.Schema({
+  /** The event's name in web addresses. Set once from the title, so shared links survive a new title. */
+  slug: { type: String },
   imageUrl: {
     type: String,
     required: true,
@@ -42,5 +45,10 @@ export const eventSchema = new mongoose.Schema({
 
 eventSchema.index({ owner: 1 });
 eventSchema.index({ date: 1 });
+eventSchema.index({ slug: 1 }, { unique: true, sparse: true });
+
+eventSchema.pre("save", async function () {
+  if (!this.slug) this.slug = await freeSlug(this.constructor as mongoose.Model<any>, this.title);
+});
 
 export const eventModel = mongoose.model("events", eventSchema);

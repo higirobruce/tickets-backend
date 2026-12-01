@@ -1,7 +1,6 @@
 import { Router, Request, Response } from "express";
-import mongoose from "mongoose";
 import { ensureUserAuthorized, requireRole } from "../middleware/auth";
-import { createEvent, getAllEvents, getEventById } from "../controllers/controllerEvents";
+import { createEvent, findEvent, getAllEvents } from "../controllers/controllerEvents";
 import { eventModel } from "../models/events";
 import { canManageEvent, seesEveryEvent } from "../services/access";
 import { eventDashboard } from "../services/dashboard";
@@ -19,12 +18,7 @@ const BROADCAST_MAX = 320;
 
 /** Loads the event in :id and answers 404/403 itself when the caller may not manage it. */
 async function loadManagedEvent(req: Request, res: Response) {
-  const id = String(req.params.id);
-  if (!mongoose.Types.ObjectId.isValid(id)) {
-    res.status(404).send({ errorMessage: "Event not found" });
-    return null;
-  }
-  const event = await eventModel.findById(id);
+  const event = await findEvent(String(req.params.id));
   if (!event) {
     res.status(404).send({ errorMessage: "Event not found" });
     return null;
@@ -48,7 +42,7 @@ router.get("/mine", ensureUserAuthorized, async (req, res) => {
 
 router.get("/:id", async (req, res) => {
   try {
-    const event = await getEventById(String(req.params.id));
+    const event = await findEvent(String(req.params.id));
     if (event && event.published !== false) res.send(publicEvent(event));
     else res.status(404).send({ errorMessage: "Event not found" });
   } catch (err) {
@@ -143,7 +137,7 @@ router.post("/:id/broadcast", ensureUserAuthorized, async (req, res) => {
 
 router.post("/", ensureUserAuthorized, requireRole("admin", "organiser"), async (req, res) => {
   try {
-    const { owner, ...fields } = req.body || {};
+    const { owner, slug, ...fields } = req.body || {}; // the slug always comes from the title
     const doc = {
       ...fields,
       owner: req.user!.role === "admin" && owner ? owner : req.user!._id,
