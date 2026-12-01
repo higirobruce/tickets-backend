@@ -31,7 +31,7 @@ export async function nextTicketNumber() {
   return Math.max(TICKET_NUMBER_START, (last?.number ?? 0) + 1);
 }
 
-export function ticketSms(eventTitle: string | undefined, number: number, ticketPackage: any, language: Language = "rw") {
+export function ticketSms(eventTitle: string | undefined, number: number, ticketPackage: any, language: Language = "fr") {
   return ticketText(language, {
     eventTitle,
     number,
@@ -77,7 +77,7 @@ export async function issueTickets(options: IssueOptions) {
   const eventDoc = options.event ? await eventModel.findById(options.event) : null;
   const eventId = eventDoc?._id ?? (options.event || undefined);
   const phone = toInternational(options.phone ?? options.payment?.phone ?? phoneFromPayload(options.momoPayload));
-  const language = phone ? languageFor(phone) : "rw";
+  const language = phone ? languageFor(phone) : "fr";
   // Recorded on the ticket so support can see why a buyer got no SMS.
   const smsStatus = !phone ? "none" : routeFor(phone) ? "sent" : "unrouted";
 

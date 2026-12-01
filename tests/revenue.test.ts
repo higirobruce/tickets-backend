@@ -36,7 +36,7 @@ describe("revenue per currency", () => {
     const owner = await registerOrganiser();
     const { body: event } = await api().post("/events").set("Authorization", `Bearer ${owner.token}`).send(eventBody());
     const paid = await api().post("/payments/start")
-      .send({ provider: "mock", eventId: event._id, packageId: event.packages[0]._id, quantity: 3, phone: "788123456" });
+      .send({ provider: "mock", eventId: event._id, packageId: event.packages[0]._id, quantity: 3, phone: "79123456" });
     delete process.env.PAYMENTS_MODE;
     resetProviders();
     expect(paid.body.tickets).toHaveLength(3);

@@ -21,7 +21,7 @@ const sha = (value: string) => crypto.createHash("sha256").update(value).digest(
 
 function userPhone(user: any) {
   const p = user?.phoneNumber;
-  return p?.phone ? toInternational(`${p.countryCode || "250"}${p.phone}`) : undefined;
+  return p?.phone ? toInternational(`${p.countryCode || "257"}${p.phone}`) : undefined;
 }
 
 async function applyNewPassword(user: any, password: string) {

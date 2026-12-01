@@ -11,7 +11,7 @@ export interface TicketTextParams {
 
 /** Ticket SMS body per language; `rw` is the original text byte-for-byte. */
 export function ticketText(lang: Language, p: TicketTextParams): string {
-  const currency = p.currency || "RWF";
+  const currency = p.currency || "BIF";
   const pkg = p.packageTitle ?? "";
   if (lang === "rw") {
     const greeting = p.eventTitle ? `Ikaze mu gitaramo ${p.eventTitle}.` : "Ikaze.";

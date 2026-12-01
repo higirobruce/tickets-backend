@@ -21,7 +21,7 @@ export enum Statuses {
 
 export const packageSchema = new mongoose.Schema({
   title: { type: String },
-  currency: { type: String, default: Currencies.rwf },
+  currency: { type: String, default: Currencies.bif },
   price: { type: Number },
   soldOut: { type: Boolean, default: false },
   /** Maximum tickets for this package; unset means unlimited. */

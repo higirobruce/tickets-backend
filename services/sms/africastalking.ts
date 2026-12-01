@@ -35,7 +35,7 @@ export function africasTalking(config: AfricasTalkingConfig) {
     }
 
     try {
-      const res = await sms.send({ to, message, from: config.senderId || from || "Shapeherd" });
+      const res = await sms.send({ to, message, from: config.senderId || from || "TIKEVENTZ" });
       console.log("SMS sent", JSON.stringify(res));
     } catch (err) {
       console.error(`SMS to ${to} failed:`, err);

@@ -53,7 +53,7 @@ describe("POST /payments/start", () => {
   it("lists only enabled providers", async () => {
     process.env.PAYMENT_PROVIDERS = "mock"; resetProviders();
     const res = await api().get("/payments/providers");
-    expect(res.body).toEqual([{ id: "mock", label: "Test mode", currencies: [], phone: { countryCode: "250", pattern: "^7\\d{8}$", hint: expect.any(String) } }]);
+    expect(res.body).toEqual([{ id: "mock", label: "Test mode", currencies: [], phone: { countryCode: "257", pattern: "^[67]\\d{7}$", hint: expect.any(String) } }]);
   });
   it("charges the stored price, not the client's, and completes a Lumicash sale at once", async () => {
     Object.assign(process.env, LUMI_ENV); resetProviders();
@@ -88,14 +88,14 @@ describe("POST /payments/start", () => {
     process.env.PAYMENT_PROVIDERS = "mock"; resetProviders();
     const event = await seedEvent(); const pkg: any = event.packages[0];
     for (const [q, expected] of [["2.5", 2], [0, 1], [-1, 1], [99, 6], ["abc", 1]] as const) {
-      const res = await api().post("/payments/start").send({ provider: "mock", eventId: String(event._id), packageId: String(pkg._id), quantity: q, phone: "788123456" });
+      const res = await api().post("/payments/start").send({ provider: "mock", eventId: String(event._id), packageId: String(pkg._id), quantity: q, phone: "79123456" });
       expect(res.body.tickets).toHaveLength(expected);
     }
   });
   it("a mock purchase is SUCCESSFUL on the first response and flagged as a test", async () => {
     process.env.PAYMENT_PROVIDERS = "mock"; resetProviders();
     const event = await seedEvent(); const pkg: any = event.packages[0];
-    const res = await api().post("/payments/start").send({ provider: "mock", eventId: String(event._id), packageId: String(pkg._id), phone: "788123456" });
+    const res = await api().post("/payments/start").send({ provider: "mock", eventId: String(event._id), packageId: String(pkg._id), phone: "79123456" });
     expect(res.status).toBe(200); expect(res.body.mock).toBe(true); expect(res.body.refId).toBeTypeOf("string");
     expect((await api().get(`/payments/${res.body.refId}`)).body.tickets).toHaveLength(1);
     expect(await ticketModel.countDocuments()).toBe(1);
@@ -115,7 +115,7 @@ describe("POST /payments/start", () => {
     const event = await seedEvent(); const pkg: any = event.packages[0];
     const tickets = await import("../services/tickets");
     const spy = vi.spyOn(tickets, "issueTickets").mockRejectedValueOnce(new Error("QR down"));
-    const res = await api().post("/payments/start").send({ provider: "mock", eventId: String(event._id), packageId: String(pkg._id), phone: "788123456" });
+    const res = await api().post("/payments/start").send({ provider: "mock", eventId: String(event._id), packageId: String(pkg._id), phone: "79123456" });
     expect(res.status).toBe(500); expect(res.body.refId).toBeTypeOf("string");
     expect((await paymentModel.findOne({ refId: res.body.refId }))!.status).toBe("PENDING");
     spy.mockRestore();
@@ -130,7 +130,7 @@ describe("POST /payments/start", () => {
     const nameless = await api().post("/payments/lookup").send({ provider: "lumicash", phone: "68191919" });
     expect(nameless.body).toEqual({ ok: true }); expect("name" in nameless.body).toBe(false);
     process.env.PAYMENT_PROVIDERS = "mock"; resetProviders();
-    expect((await api().post("/payments/lookup").send({ provider: "mock", phone: "788123456" })).status).toBe(400);
+    expect((await api().post("/payments/lookup").send({ provider: "mock", phone: "79123456" })).status).toBe(400);
   });
   it("a stale Lumicash payment is only expired after verify says failed", async () => {
     Object.assign(process.env, LUMI_ENV); resetProviders();
@@ -219,7 +219,7 @@ describe("seat release and stale verification", () => {
 
 describe("sale checks on /payments/start", () => {
   const start = (event: any, pkg: any) =>
-    api().post("/payments/start").send({ provider: "mock", eventId: String(event._id), packageId: String(pkg._id), phone: "788123456" });
+    api().post("/payments/start").send({ provider: "mock", eventId: String(event._id), packageId: String(pkg._id), phone: "79123456" });
   it("a package the organiser marked sold out is refused with 409", async () => {
     process.env.PAYMENT_PROVIDERS = "mock"; resetProviders();
     const event = await seedEvent({ packages: [{ title: "VIP", price: 5000, currency: "RWF", soldOut: true }] });

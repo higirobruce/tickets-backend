@@ -21,12 +21,12 @@ export function mockProvider(): PaymentProvider {
     id: "mock",
     label: "Test mode",
     currencies: [],
-    phone: { countryCode: "250", pattern: "^7\\d{8}$", hint: "9 digits starting with 7" },
+    phone: { countryCode: "257", pattern: "^[67]\\d{7}$", hint: "8 digits starting with 6 or 7" },
     start: async ({ refId, amount, currency, phone }) => successResult(refId, amount, currency, phone),
     status: async (payment) => {
       const payload = payment.payload || {};
       const amount = Number(payment.amount ?? payload.amount ?? payment.ticketPackage?.price ?? 0);
-      const currency = payment.currency || payload.currency || payment.ticketPackage?.currency || "RWF";
+      const currency = payment.currency || payload.currency || payment.ticketPackage?.currency || "BIF";
       const phone = payment.phone ?? payload.payer?.partyId;
       const { raw, ...rest } = successResult(payment.refId, amount, currency, phone);
       return { ...rest, amount, currency, payerPhone: phone, raw };

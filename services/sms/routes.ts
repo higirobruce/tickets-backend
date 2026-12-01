@@ -22,12 +22,12 @@ function parseLanguage(countryCode: string, value?: string): Language {
   return LANGUAGES.includes(lang) ? lang : "en";
 }
 
-/** Today's single Africa's Talking setup, kept so existing deployments need no env change. */
+/** One Africa's Talking account for Burundi, configured by the unprefixed SMS_* keys. */
 function legacyRoute(): SmsRoute {
   const env = process.env;
   return {
-    countryCode: "250",
-    language: "rw",
+    countryCode: "257",
+    language: "fr",
     senderId: env.SMS_SENDER_ID || undefined,
     send: africasTalking({
       username: env.SMS_API_USERNAME,
@@ -56,7 +56,7 @@ function countryRoute(countryCode: string): SmsRoute {
   return { countryCode, language: parseLanguage(countryCode, key("LANG")), senderId, send };
 }
 
-/** Routes from env, built once; `SMS_ROUTES` unset means the legacy Rwanda-only route. */
+/** Routes from env, built once; `SMS_ROUTES` unset means the single route for Burundi, on the SMS_* keys. */
 export function smsRoutes(): SmsRoute[] {
   if (cached) return cached;
   const codes = (process.env.SMS_ROUTES || "")
@@ -85,5 +85,5 @@ export function routeFor(to: string): SmsRoute | undefined {
 }
 
 export function languageFor(to: string): Language {
-  return routeFor(to)?.language ?? "rw";
+  return routeFor(to)?.language ?? "fr";
 }

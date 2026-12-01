@@ -1,4 +1,4 @@
-const TZ = process.env.EVENT_TIMEZONE || "Africa/Kigali";
+const TZ = process.env.EVENT_TIMEZONE || "Africa/Bujumbura";
 
 /** "Sun 25 Oct 2026, 17:00" in the event timezone. */
 export function formatDateTime(value: any) {

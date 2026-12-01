@@ -8,11 +8,11 @@ beforeEach(() => { delete process.env.SMS_ROUTES; resetSmsRoutes(); });
 afterEach(() => { process.env = { ...env }; resetSmsRoutes(); });
 
 describe("sms routing", () => {
-  it("legacy env makes a single 250 route in Kinyarwanda", () => {
+  it("without SMS_ROUTES there is a single route, for Burundi, in French", () => {
     process.env.SMS_API_USERNAME = "u"; process.env.SMS_API_KEY = "k"; resetSmsRoutes();
-    expect(routeFor("+250788123456")?.countryCode).toBe("250");
-    expect(languageFor("+250788123456")).toBe("rw");
-    expect(routeFor("+25768191919")).toBeUndefined();
+    expect(routeFor("+25768191919")?.countryCode).toBe("257");
+    expect(languageFor("+25768191919")).toBe("fr");
+    expect(routeFor("+250788123456")).toBeUndefined();
   });
   it("SMS_ROUTES declares per-country routes with their own language", () => {
     Object.assign(process.env, { SMS_ROUTES: "250,257", SMS_250_PROVIDER: "log", SMS_257_PROVIDER: "log", SMS_257_LANG: "fr" }); resetSmsRoutes();
@@ -28,7 +28,7 @@ describe("sms routing", () => {
   it("an unrouted number does not block issue and marks the ticket", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const event = await seedEvent();
-    const [t]: any = await issueTickets({ quantity: 1, event: event._id, ticketPackage: event.packages[0], phone: "25768191919" });
+    const [t]: any = await issueTickets({ quantity: 1, event: event._id, ticketPackage: event.packages[0], phone: "250788123456" });
     expect(t.smsStatus).toBe("unrouted");
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("unrouted"));
     warn.mockRestore();
