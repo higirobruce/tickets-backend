@@ -8,6 +8,7 @@ import { mergePackages, publicEvent } from "../services/events";
 import { issueTickets, toInternational } from "../services/tickets";
 import { ticketRef } from "../services/ticketCodes";
 import { inactiveOwners, ownerIsActive } from "../services/accounts";
+import { dateChanges, endOf, eventState, newDatesProblem } from "../services/eventTiming";
 import { reserveCapacity } from "../services/payments";
 import { ticketModel } from "../models/tickets";
 import sendMessage from "../services/sms";
@@ -15,7 +16,10 @@ import { formatStamp } from "../services/format";
 
 let router = Router();
 
-const EDITABLE = ["imageUrl", "title", "date", "artist", "location", "description", "packages", "status", "published"] as const;
+// Dates are handled apart (services/eventTiming), and `status` only changes through its own route.
+const EDITABLE = ["imageUrl", "title", "artist", "location", "description", "packages", "published"] as const;
+/** The two things only a person can say about an event, and taking them back. */
+const ACTIONS: Record<string, string> = { postpone: "postponed", cancel: "cancelled", resume: "scheduled" };
 const BROADCAST_MAX = 320;
 
 /** Loads the event in :id and answers 404/403 itself when the caller may not manage it. */
@@ -145,9 +149,39 @@ router.post("/:id/broadcast", ensureUserAuthorized, async (req, res) => {
   res.send({ recipients: phones.size });
 });
 
+/** Postpone, cancel, or take either back. Everything else about an event's state follows its dates. */
+router.post("/:id/status", ensureUserAuthorized, async (req, res) => {
+  const event = await loadManagedEvent(req, res);
+  if (!event) return;
+  const action = String(req.body?.action || "");
+  const status = Object.prototype.hasOwnProperty.call(ACTIONS, action) ? ACTIONS[action] : null;
+  if (!status) return res.status(400).send({ errorMessage: "Choose postpone, cancel or resume" });
+  const state = eventState(event);
+  const over = endOf(event) <= new Date();
+  const refuse = (errorMessage: string) => res.status(409).send({ errorMessage });
+
+  if (action === "resume") {
+    if (state !== "postponed" && state !== "cancelled") return refuse("This event is already going ahead");
+    if (over) return refuse("Its dates have passed. Save new dates first");
+  } else if (state === "ended") {
+    return refuse("This event has already ended");
+  } else if (action === "postpone" && state === "cancelled") {
+    return refuse("This event is cancelled. Undo the cancellation first");
+  }
+  try {
+    const updated = await eventModel.findByIdAndUpdate(event._id, { $set: { status } }, { new: true });
+    res.send(publicEvent(updated));
+  } catch (err) {
+    res.status(500).send({ errorMessage: `${err}` });
+  }
+});
+
 router.post("/", ensureUserAuthorized, requireRole("admin", "organiser"), async (req, res) => {
   try {
-    const { owner, slug, ...fields } = req.body || {}; // the slug always comes from the title
+    // The slug comes from the title, and a new event is simply scheduled.
+    const { owner, slug, status, ...fields } = req.body || {};
+    const problem = newDatesProblem(fields);
+    if (problem) return res.status(400).send({ errorMessage: problem });
     const doc = {
       ...fields,
       owner: req.user!.role === "admin" && owner ? owner : req.user!._id,
@@ -165,6 +199,9 @@ router.put("/:id", ensureUserAuthorized, async (req, res) => {
   for (const key of EDITABLE) {
     if (req.body?.[key] !== undefined) updates[key] = req.body[key];
   }
+  const timing = dateChanges(event, req.body || {});
+  if (timing.error) return res.status(400).send({ errorMessage: timing.error });
+  Object.assign(updates, timing.set);
   if (Array.isArray(updates.packages)) {
     const merged = mergePackages(event.packages as any[], updates.packages);
     if (merged.error) return res.status(400).send({ errorMessage: merged.error });

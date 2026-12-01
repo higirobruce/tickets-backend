@@ -1,6 +1,9 @@
-/** Shapes an event for public responses: adds `remaining` per package and derives `soldOut`. */
+import { endOf } from "./eventTiming";
+
+/** Shapes an event for public responses: its end time, `remaining` per package and a derived `soldOut`. */
 export function publicEvent(doc: any) {
   const event = typeof doc?.toObject === "function" ? doc.toObject() : { ...doc };
+  if (event.date) event.endDate = endOf(event);
   event.packages = (event.packages || []).map((pkg: any) => {
     const remaining = typeof pkg.capacity === "number" ? Math.max(0, pkg.capacity - (pkg.sold || 0)) : null;
     return { ...pkg, remaining, soldOut: Boolean(pkg.soldOut) || remaining === 0 };

@@ -15,10 +15,13 @@ export const eventSchema = new mongoose.Schema({
     type: String,
     required: true,
   },
+  /** When it starts. */
   date: {
     type: Date,
     required: true,
   },
+  /** When it ends and ticket sales close. Events saved before this last a few hours (see services/eventTiming). */
+  endDate: { type: Date },
   artist: {
     type: String,
     required: true,
@@ -31,9 +34,10 @@ export const eventSchema = new mongoose.Schema({
     required: true,
   },
   packages: [{ type: packageSchema }],
+  /** "cancelled" or "postponed" when someone said so; otherwise the dates alone decide the event's state. */
   status: {
     type: String,
-    default: Statuses.pending,
+    default: "scheduled",
   },
   owner: {
     type: mongoose.Types.ObjectId,

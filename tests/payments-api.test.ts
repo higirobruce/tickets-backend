@@ -229,10 +229,10 @@ describe("sale checks on /payments/start", () => {
   });
   it("an unpublished or cancelled event is not on sale; a legacy event without published is", async () => {
     process.env.PAYMENT_PROVIDERS = "mock"; resetProviders();
-    for (const overrides of [{ published: false }, { status: "cancelled" }]) {
+    for (const [overrides, errorMessage] of [[{ published: false }, "This event is not on sale"], [{ status: "cancelled" }, "This event has been cancelled"]] as const) {
       const event = await seedEvent(overrides);
       const res = await start(event, event.packages[0]);
-      expect(res.status).toBe(400); expect(res.body).toEqual({ errorMessage: "This event is not on sale" });
+      expect(res.status).toBe(400); expect(res.body).toEqual({ errorMessage });
     }
     const legacy = await seedEvent();
     await eventModel.collection.updateOne({ _id: legacy._id }, { $unset: { published: "" } });
@@ -241,7 +241,7 @@ describe("sale checks on /payments/start", () => {
   });
   it("an event whose date has passed has ended", async () => {
     process.env.PAYMENT_PROVIDERS = "mock"; resetProviders();
-    const event = await seedEvent({ date: new Date(Date.now() - 60 * 60 * 1000) });
+    const event = await seedEvent({ date: new Date(Date.now() - 3 * 60 * 60 * 1000), endDate: new Date(Date.now() - 60 * 60 * 1000) });
     const res = await start(event, event.packages[0]);
     expect(res.status).toBe(400); expect(res.body).toEqual({ errorMessage: "This event has ended" });
   });

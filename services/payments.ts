@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import mongoose from "mongoose";
-import { eventModel, Statuses } from "../models/events";
+import { eventModel } from "../models/events";
 import { paymentModel, PaymentStatuses } from "../models/payments";
 import { ticketModel } from "../models/tickets";
 // Called through the namespace so tests can make ticket issuing fail on demand.
@@ -9,6 +9,7 @@ import { getProvider } from "./providers/registry";
 import { ProviderError } from "./providers/types";
 import type { StatusResult } from "./providers/types";
 import { ownerIsActive } from "./accounts";
+import { closedReason } from "./eventTiming";
 
 export const STALE_PENDING_MINUTES = 30;
 /** An ISSUING record untouched this long is assumed orphaned by a crash and may be reclaimed. */
@@ -273,10 +274,9 @@ export async function startPayment(r: StartRequest): Promise<{ code: number; bod
   if (!event || !pkgDoc || typeof pkgDoc.price !== "number") return badRequest("Choose a ticket package");
   const pkg = pkgDoc.toObject();
   // Legacy events have no `published` field and count as published.
-  if (event.published === false || event.status === Statuses.cancelled || !(await ownerIsActive(event.owner))) {
-    return badRequest("This event is not on sale");
-  }
-  if (event.date && event.date.getTime() < Date.now()) return badRequest("This event has ended");
+  if (event.published === false || !(await ownerIsActive(event.owner))) return badRequest("This event is not on sale");
+  const closed = closedReason(event);
+  if (closed) return badRequest(closed);
   if (pkg.soldOut) return { code: 409, body: { errorMessage: `${pkg.title} is sold out` } };
   const currency = String(pkg.currency || "");
   if (provider.currencies.length && !provider.currencies.includes(currency)) {
