@@ -14,13 +14,13 @@ export function fail(res: Response, next: NextFunction, err: unknown) {
 
 /** Only what the checkout needs; never configuration. */
 router.get("/providers", (req, res) => {
-  res.send(enabledProviders().map(({ id, label, currencies, phone }) => ({ id, label, currencies, phone })));
+  res.send(enabledProviders().map(({ id, label, currencies, phone, note, instructions }) => ({ id, label, currencies, phone, note, instructions })));
 });
 
 router.post("/start", async (req, res, next) => {
-  const { provider, eventId, packageId, quantity, phone, buyer } = req.body || {};
+  const { provider, eventId, packageId, quantity, phone, buyer, transactionId } = req.body || {};
   try {
-    const result = await startPayment({ provider, eventId, packageId, quantity, phone, buyer });
+    const result = await startPayment({ provider, eventId, packageId, quantity, phone, buyer, transactionId });
     res.status(result.code).send(result.body);
   } catch (err) {
     fail(res, next, err);

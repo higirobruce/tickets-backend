@@ -33,3 +33,9 @@ export function accountActiveText(lang: Language, link: string) {
     ? `Votre compte TikEventz est activé. Connectez-vous : ${link}`
     : `Your TikEventz account is active. Log in: ${link}`;
 }
+
+export function paymentRejectedText(lang: Language, transactionId: string) {
+  return lang === "fr" || lang === "rn"
+    ? `TikEventz : le paiement ${transactionId} n'a pas pu être confirmé. Aucun billet n'a été émis. Contactez-nous si vous avez payé.`
+    : `TikEventz: payment ${transactionId} could not be confirmed. No ticket was issued. Contact us if you paid.`;
+}

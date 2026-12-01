@@ -10,6 +10,7 @@ import { ProviderError } from "./providers/types";
 import type { StatusResult } from "./providers/types";
 import { ownerIsActive } from "./accounts";
 import { closedReason } from "./eventTiming";
+import { normaliseTransactionId } from "./merchant";
 
 export const STALE_PENDING_MINUTES = 30;
 /** An ISSUING record untouched this long is assumed orphaned by a crash and may be reclaimed. */
@@ -52,13 +53,12 @@ export async function reserveCapacity(eventId: any, packageId: any, quantity: nu
 export async function releaseReservation(payment: any) {
   const claimed = await paymentModel.updateOne({ _id: payment._id, reserved: true }, { $set: { reserved: false } });
   if (claimed.modifiedCount !== 1) return;
-  const packageId = payment.ticketPackage?._id;
-  if (payment.event && packageId) {
-    await eventModel.updateOne(
-      { _id: payment.event, "packages._id": packageId },
-      { $inc: { "packages.$.sold": -payment.quantity } }
-    );
-  }
+  await giveBackSeats(payment.event, payment.ticketPackage?._id, payment.quantity);
+}
+
+async function giveBackSeats(eventId: unknown, packageId: unknown, quantity: number) {
+  if (!eventId || !packageId) return;
+  await eventModel.updateOne({ _id: eventId, "packages._id": packageId }, { $inc: { "packages.$.sold": -quantity } });
 }
 
 /**
@@ -69,7 +69,8 @@ export async function releaseReservation(payment: any) {
 export async function releaseStalePayments({ awaitVerify = false }: { awaitVerify?: boolean } = {}) {
   const cutoff = new Date(Date.now() - STALE_PENDING_MINUTES * 60 * 1000);
   const stale = await paymentModel
-    .find({ status: PaymentStatuses.pending, reserved: true, createdAt: { $lt: cutoff } })
+    // Merchant payments wait for a person, however long that takes.
+    .find({ status: PaymentStatuses.pending, reserved: true, provider: { $ne: "merchant" }, createdAt: { $lt: cutoff } })
     .sort({ _id: 1 });
   const verifyCutoff = new Date(Date.now() - STALE_VERIFY_INTERVAL_MINUTES * 60 * 1000);
   const toVerify = stale
@@ -257,7 +258,14 @@ export interface StartRequest {
   quantity: unknown;
   phone: string;
   buyer?: { name?: string; email?: string };
+  /** Merchant code payments only. */
+  transactionId?: unknown;
+  /** Set by the agent route, never by a buyer's request. */
+  direct?: boolean;
 }
+
+const MERCHANT_WAITING_LIMIT = 3;
+const USED_ID = "This transaction ID has already been used";
 
 const badRequest = (errorMessage: string) => ({ code: 400, body: { errorMessage } });
 
@@ -293,6 +301,19 @@ export async function startPayment(r: StartRequest): Promise<{ code: number; bod
   }
 
   const quantity = normaliseQuantity(r.quantity);
+
+  let transactionId: string | null = null;
+  if (provider.id === "merchant") {
+    transactionId = normaliseTransactionId(r.transactionId);
+    if (!transactionId) return badRequest("Enter the transaction ID from your payment message");
+    if (await paymentModel.exists({ claimedTransactionId: transactionId })) return { code: 409, body: { errorMessage: USED_ID } };
+    // Each waiting payment holds seats, so one phone cannot pile them up.
+    const waiting = await paymentModel.countDocuments({ provider: "merchant", status: PaymentStatuses.pending, event: event._id, phone });
+    if (!r.direct && waiting >= MERCHANT_WAITING_LIMIT) {
+      return { code: 429, body: { errorMessage: "You already have payments waiting for confirmation for this event" } };
+    }
+  }
+
   await releaseStalePayments();
   const reservation = await reserveCapacity(event._id, pkg._id, quantity);
   if (!reservation.ok) {
@@ -308,19 +329,28 @@ export async function startPayment(r: StartRequest): Promise<{ code: number; bod
   const refId = randomUUID();
   const amount = pkg.price * quantity;
   const description = `${quantity} x ${pkg.title} for ${event.title}`;
-  const payment = await paymentModel.create({
-    refId,
-    provider: provider.id,
-    amount,
-    currency,
-    phone,
-    event: event._id,
-    ticketPackage: pkg,
-    quantity,
-    reserved: typeof pkg.capacity === "number",
-    buyer: r.buyer ? { name: r.buyer.name, email: r.buyer.email } : undefined,
-    payload: { description },
-  });
+  let payment;
+  try {
+    payment = await paymentModel.create({
+      refId,
+      provider: provider.id,
+      amount,
+      currency,
+      phone,
+      event: event._id,
+      ticketPackage: pkg,
+      quantity,
+      reserved: typeof pkg.capacity === "number",
+      buyer: r.buyer ? { name: r.buyer.name, email: r.buyer.email } : undefined,
+      payload: { description },
+      ...(transactionId ? { transactionId, claimedTransactionId: transactionId, direct: Boolean(r.direct) } : {}),
+    });
+  } catch (err: any) {
+    // The seats go back if the record could not be written, such as an ID entered twice at once.
+    if (typeof pkg.capacity === "number") await giveBackSeats(event._id, pkg._id, quantity);
+    if (err?.code === 11000 && err?.keyPattern?.claimedTransactionId) return { code: 409, body: { errorMessage: USED_ID } };
+    throw err;
+  }
 
   const result = await callProvider(() => provider.start({ refId, amount, currency, phone, description }));
   if (result.outcome === "pending") {

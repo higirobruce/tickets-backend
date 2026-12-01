@@ -10,6 +10,7 @@ import paymentsRoute from "./routes/routePayments";
 import ticketsRoute from "./routes/routeTickets";
 import adminRoute from "./routes/routeAdmin";
 import uploadsRoute from "./routes/routeUploads";
+import agentRoute from "./routes/routeAgent";
 import { uploadsDir } from "./services/uploads";
 import { acceptPublicIds, hideIds } from "./services/publicIds";
 
@@ -87,7 +88,8 @@ app.use(
 );
 
 // Credential and payment endpoints get tight limits; everything else a generous one.
-app.use(["/users/login", "/users/register", "/users"], limiter(20));
+// Only the doors that take a password or send a code: managing a team takes many requests.
+app.use(["/users/login", "/users/register", "/users/forgot", "/users/reset", "/users/password"], limiter(20));
 // Anyone may sign up as an organiser, so uploading is limited. Only uploads count.
 app.use("/uploads", limiter(30, 15, (req) => req.method !== "POST"));
 // Lookup names a wallet holder, so it is limited hard against enumeration.
@@ -106,6 +108,7 @@ app.use("/events", eventsRoute);
 app.use("/payments", paymentsRoute);
 app.use("/tickets", ticketsRoute);
 app.use("/admin", adminRoute);
+app.use("/agent", agentRoute);
 app.use("/uploads", uploadsRoute);
 
 app.use((req: Request, res: Response) => {

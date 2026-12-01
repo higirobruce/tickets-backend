@@ -32,9 +32,11 @@ export const userSchema = new mongoose.Schema(
     status: String,
     /** Who changed the status, and when. */
     statusHistory: [{ _id: false, status: String, by: { type: mongoose.Types.ObjectId, ref: "users" }, at: Date }],
-    // admin: platform operator. organiser: event owner. staff: gate.
+    // admin: platform operator. organiser: event owner. staff: gate. agent: confirms merchant payments.
     // Accounts created before roles existed have none and are treated as admin.
-    role: { type: String, enum: ["admin", "organiser", "staff"] },
+    role: { type: String, enum: ["admin", "organiser", "staff", "agent"] },
+    /** The events gate staff and agents are assigned to; they work on no others. */
+    events: { type: [{ type: mongoose.Types.ObjectId, ref: "events" }], default: undefined },
     organisation: String,
     /** For gate staff created by an organiser: the organiser whose events they may scan. */
     organiser: { type: mongoose.Types.ObjectId, ref: "users" },

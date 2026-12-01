@@ -38,6 +38,18 @@ export const paymentSchema = new mongoose.Schema(
     buyer: { name: String, email: String },
     /** When the stale sweep last asked the provider about this payment; throttles re-verification. */
     lastVerifiedAt: Date,
+    /** Merchant code payments: the transaction ID the money was sent with. */
+    transactionId: String,
+    /** The same ID while the payment is waiting or paid, so one transaction can be used only once. */
+    claimedTransactionId: String,
+    /** True when an agent entered the payment themselves, for a buyer who called or came in. */
+    direct: Boolean,
+    /** What an agent or admin decided about a merchant payment, who, when, and what they saw. */
+    decision: { type: String, enum: ["approve", "reject"] },
+    reviewedBy: { type: mongoose.Types.ObjectId, ref: "users" },
+    reviewedAt: Date,
+    receivedAmount: Number,
+    rejectionReason: String,
     /** Admin who expired a stuck pending payment by hand, and when. */
     releasedBy: { type: mongoose.Types.ObjectId, ref: "users" },
     releasedAt: Date,
@@ -47,5 +59,6 @@ export const paymentSchema = new mongoose.Schema(
 
 paymentSchema.index({ status: 1 });
 paymentSchema.index({ provider: 1, providerRef: 1 });
+paymentSchema.index({ claimedTransactionId: 1 }, { unique: true, sparse: true });
 
 export const paymentModel = mongoose.model("payments", paymentSchema);

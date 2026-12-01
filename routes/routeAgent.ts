@@ -1,0 +1,142 @@
+import { Router, Request, Response, NextFunction } from "express";
+import mongoose from "mongoose";
+import { ensureUserAuthorized, requireRole, AuthUser } from "../middleware/auth";
+import { paymentModel, PaymentStatuses } from "../models/payments";
+import { eventModel } from "../models/events";
+import { userModel } from "../models/users";
+import { ticketModel } from "../models/tickets";
+import { seesEveryEvent, workableEventIds } from "../services/access";
+import { approvePayment, rejectPayment, normaliseTransactionId } from "../services/merchant";
+import { normaliseQuantity, startPayment } from "../services/payments";
+import { ticketRef } from "../services/ticketCodes";
+import { fail } from "./routePayments";
+
+/** Merchant code payments, for agents (their assigned events) and admins (every event). */
+const router = Router();
+router.use(ensureUserAuthorized, requireRole("agent", "admin"));
+
+const NOT_YOURS = "You are not assigned to this event";
+
+async function mayHandle(user: AuthUser, eventId: unknown) {
+  if (seesEveryEvent(user)) return true;
+  return (await workableEventIds(user)).some((id) => String(id) === String(eventId));
+}
+
+/** What an agent needs to find a payment in the merchant records, and what was decided about it. */
+async function describe(payments: any[]) {
+  const [events, people, tickets] = await Promise.all([
+    eventModel.find({ _id: { $in: payments.map((p) => p.event) } }).select("title date"),
+    userModel.find({ _id: { $in: payments.map((p) => p.reviewedBy).filter(Boolean) } }).select("firstName lastName email"),
+    ticketModel.find({ _id: { $in: payments.flatMap((p) => p.tickets || []) } }).select("code number"),
+  ]);
+  const byId = (list: any[]) => new Map(list.map((x) => [String(x._id), x]));
+  const eventOf = byId(events);
+  const person = byId(people);
+  const ticket = byId(tickets);
+  return payments.map((p) => {
+    const who = person.get(String(p.reviewedBy));
+    const event = eventOf.get(String(p.event));
+    return {
+      refId: p.refId,
+      status: p.status,
+      transactionId: p.transactionId,
+      amount: p.amount,
+      currency: p.currency,
+      phone: p.phone,
+      quantity: p.quantity,
+      package: p.ticketPackage?.title,
+      event: event ? { title: event.title, date: event.date } : null,
+      buyer: p.buyer?.name,
+      createdAt: p.createdAt,
+      decidedAt: p.reviewedAt || p.releasedAt,
+      decidedBy: who ? [who.firstName, who.lastName].filter(Boolean).join(" ") || who.email : undefined,
+      direct: Boolean(p.direct),
+      rejectionReason: p.rejectionReason,
+      issueError: p.issueError,
+      tickets: (p.tickets || []).map((id: any) => ticket.get(String(id))).filter(Boolean).map(ticketRef),
+    };
+  });
+}
+
+/** `view=waiting` is the queue, oldest first; `view=done` is what was decided, newest first. */
+router.get("/payments", async (req, res) => {
+  const done = req.query.view === "done";
+  const scope = seesEveryEvent(req.user!) ? {} : { event: { $in: await workableEventIds(req.user!) } };
+  const status = done
+    ? { $in: [PaymentStatuses.successful, PaymentStatuses.failed, PaymentStatuses.expired] }
+    : { $in: [PaymentStatuses.pending, PaymentStatuses.issuing] };
+  const payments = await paymentModel
+    .find({ ...scope, provider: "merchant", status })
+    .sort({ createdAt: done ? -1 : 1 })
+    .limit(200);
+  const body: any = { payments: await describe(payments) };
+
+  if (done) {
+    // What each person confirmed, to set against the merchant records. An agent sees their own.
+    const mine = seesEveryEvent(req.user!) ? {} : { reviewedBy: new mongoose.Types.ObjectId(req.user!._id) };
+    const sums = await paymentModel.aggregate([
+      { $match: { provider: "merchant", status: PaymentStatuses.successful, ...mine } },
+      { $group: { _id: { by: "$reviewedBy", currency: "$currency" }, payments: { $sum: 1 }, amount: { $sum: "$receivedAmount" }, direct: { $sum: { $cond: ["$direct", 1, 0] } } } },
+    ]);
+    const people = await userModel.find({ _id: { $in: sums.map((s) => s._id.by) } }).select("firstName lastName email");
+    const names = new Map(people.map((p) => [String(p._id), [p.firstName, p.lastName].filter(Boolean).join(" ") || p.email]));
+    body.totals = sums
+      .map((s) => ({ name: names.get(String(s._id.by)) || "Removed account", currency: s._id.currency, payments: s.payments, direct: s.direct, amount: s.amount }))
+      .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  }
+  res.send(body);
+});
+
+/** Loads the payment in :refId when it belongs to one of the caller's events. */
+async function guard(req: Request, res: Response, next: NextFunction) {
+  const payment = await paymentModel.findOne({ refId: String(req.params.refId), provider: "merchant" }).select("event");
+  if (!payment) return res.status(404).send({ errorMessage: "Unknown payment reference" });
+  if (!(await mayHandle(req.user!, payment.event))) return res.status(403).send({ errorMessage: NOT_YOURS });
+  next();
+}
+
+router.post("/payments/:refId/approve", guard, async (req, res, next) => {
+  try {
+    const result = await approvePayment(String(req.params.refId), req.user!, req.body?.amount);
+    res.status(result.code).send(result.body);
+  } catch (err) {
+    fail(res, next, err);
+  }
+});
+
+router.post("/payments/:refId/reject", guard, async (req, res, next) => {
+  try {
+    const result = await rejectPayment(String(req.params.refId), req.user!, req.body?.reason);
+    // A rejection that went through is a success for the agent.
+    res.status(result.code).send(result.body);
+  } catch (err) {
+    fail(res, next, err);
+  }
+});
+
+/** A buyer who called or came in person: the agent has seen the money, and records and issues in one step. */
+router.post("/register", async (req, res, next) => {
+  const { eventId, packageId, quantity, phone, transactionId, amount, buyer } = req.body || {};
+  try {
+    if (!mongoose.Types.ObjectId.isValid(String(eventId)) || !(await mayHandle(req.user!, eventId))) {
+      return res.status(403).send({ errorMessage: NOT_YOURS });
+    }
+    const event = await eventModel.findById(String(eventId));
+    const pkg: any = event?.packages?.find((p: any) => String(p._id) === String(packageId));
+    if (!pkg) return res.status(400).send({ errorMessage: "Choose a ticket package" });
+    const due = pkg.price * normaliseQuantity(quantity);
+    if (Number(amount) !== due) {
+      return res.status(400).send({ errorMessage: `The amount received must be exactly ${due.toLocaleString("en-US")} ${pkg.currency}` });
+    }
+    if (!normaliseTransactionId(transactionId)) return res.status(400).send({ errorMessage: "Enter the transaction ID from the payment" });
+
+    const started = await startPayment({ provider: "merchant", eventId, packageId, quantity, phone, buyer, transactionId, direct: true });
+    if (started.code !== 202) return res.status(started.code).send(started.body);
+    const result = await approvePayment(started.body.refId, req.user!, amount);
+    res.status(result.code).send(result.body);
+  } catch (err) {
+    fail(res, next, err);
+  }
+});
+
+export default router;

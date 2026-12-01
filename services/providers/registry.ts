@@ -2,17 +2,25 @@ import { PaymentProvider, ProviderConfigError } from "./types";
 import { mockProvider } from "./mock";
 import { momoProvider } from "./momo";
 import { lumicashProvider } from "./lumicash";
+import { merchantProvider } from "./merchant";
 
 const factories: Record<string, () => PaymentProvider> = {
   mock: () => mockProvider(),
   momo: () => momoProvider(),
   lumicash: () => lumicashProvider(),
+  merchant: () => merchantProvider(),
 };
 
 let cache: Map<string, PaymentProvider> | null = null;
 
 /** Reads the enabled provider ids from env so deployments choose providers without code changes. */
 export function enabledProviderIds(): string[] {
+  const ids = listedProviderIds();
+  // The merchant code switches itself on as soon as the code is set.
+  return process.env.TIKMONEY_MERCHANT_CODE?.trim() && !ids.includes("merchant") ? [...ids, "merchant"] : ids;
+}
+
+function listedProviderIds(): string[] {
   const raw = process.env.PAYMENT_PROVIDERS;
   if (raw === undefined || raw.trim() === "") {
     return process.env.PAYMENTS_MODE === "mock" ? ["mock"] : ["momo"];

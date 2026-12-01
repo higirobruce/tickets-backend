@@ -5,22 +5,25 @@ import { databaseId, publicId } from "../services/publicIds";
 import { userModel } from "../models/users";
 import { BLOCKED_MESSAGES, blockedReason } from "../services/accounts";
 
-export type Role = "admin" | "organiser" | "staff";
-export const ROLES: Role[] = ["admin", "organiser", "staff"];
+export type Role = "admin" | "organiser" | "staff" | "agent";
+export const ROLES: Role[] = ["admin", "organiser", "staff", "agent"];
 
 export interface AuthUser {
   _id: string;
   role: Role;
   /** Set for gate staff that belong to one organiser. */
   organiser?: string;
+  /** The events gate staff and agents are assigned to. */
+  events?: string[];
   email?: string;
   firstName?: string;
   lastName?: string;
 }
 
-/** Accounts that predate roles are the operator's, so they stay admin. */
+/** Accounts that predate roles are the operator's, so they stay admin. A role we do not know gets the least. */
 export function roleOf(user: { role?: string | null }): Role {
-  return (ROLES as string[]).includes(user?.role || "") ? (user.role as Role) : "admin";
+  if (!user?.role) return "admin";
+  return (ROLES as string[]).includes(user.role) ? (user.role as Role) : "staff";
 }
 
 declare global {
@@ -106,7 +109,7 @@ export async function ensureUserAuthorized(
   // Logins made before stand-ins carry the id itself; they work until they expire.
   const id = databaseId(payload.sub) ?? String(payload.sub);
   const account: any = mongoose.isValidObjectId(id)
-    ? await userModel.findById(id).select("role status organiser email firstName lastName").lean()
+    ? await userModel.findById(id).select("role status organiser events email firstName lastName").lean()
     : null;
   if (!account) return res.status(401).send({ errorMessage: "Please log in again" });
   const blocked = await blockedReason(account);
@@ -115,6 +118,7 @@ export async function ensureUserAuthorized(
     _id: id,
     role: roleOf(account),
     organiser: account.organiser ? String(account.organiser) : undefined,
+    events: (account.events || []).map(String),
     email: account.email,
     firstName: account.firstName,
     lastName: account.lastName,

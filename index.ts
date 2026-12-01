@@ -6,6 +6,7 @@ import { enabledProviderIds, enabledProviders } from "./services/providers/regis
 import { ProviderConfigError } from "./services/providers/types";
 import { smsRoutes } from "./services/sms/routes";
 import { fillMissingSlugs } from "./services/slugs";
+import { assignExistingStaff } from "./services/team";
 import { eventModel } from "./models/events";
 
 const PORT = process.env.PORT || 8081;
@@ -47,6 +48,12 @@ db.once("open", async () => {
     if (filled) console.log(`Gave ${filled} event(s) a web address (slug)`);
   } catch (err) {
     console.error("Could not give events their slugs:", err);
+  }
+  try {
+    const assigned = await assignExistingStaff();
+    if (assigned) console.log(`Assigned ${assigned} gate account(s) to their current events`);
+  } catch (err) {
+    console.error("Could not assign gate accounts to events:", err);
   }
 });
 

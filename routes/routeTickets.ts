@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 import { ticketModel } from "../models/tickets";
 import { Statuses } from "../models/events";
 import { findTicket, getAllTickets } from "../controllers/controllerTickets";
-import { ensureUserAuthorized, AuthUser } from "../middleware/auth";
+import { ensureUserAuthorized, requireRole, AuthUser } from "../middleware/auth";
 import { gateTicketMisses, publicTicketMisses } from "../middleware/ticketLimits";
 import { webUrl } from "../services/tickets";
 import { seesEveryEvent, ticketScope } from "../services/access";
@@ -40,7 +40,10 @@ async function publicTicket(ticket: any) {
   };
 }
 
-/** Admins and platform staff handle every ticket; organisers and their staff only their own events'. */
+/** Selling agents have no business with the gate or with ticket lists. */
+const gateRoles = requireRole("admin", "organiser", "staff");
+
+/** Admins handle every ticket; organisers their own events'; gate staff the events assigned to them. */
 async function mayHandle(user: AuthUser, ticket: any) {
   if (seesEveryEvent(user)) return true;
   return Boolean(await ticketScope(user, ticket.event ? String(ticket.event) : "none"));
@@ -50,7 +53,7 @@ function sendError(res: Response, err: unknown, status = 500) {
   res.status(status).send({ errorMessage: `${err}` });
 }
 
-router.get("/", ensureUserAuthorized, async (req, res) => {
+router.get("/", ensureUserAuthorized, gateRoles, async (req, res) => {
   try {
     const event = typeof req.query.event === "string" ? req.query.event : undefined;
     const scope = await ticketScope(req.user!, event);
@@ -84,8 +87,8 @@ const consume = async (req: Request, res: Response) => {
   if (ticket) res.send(ticket);
   else res.status(409).send({ errorMessage: "Ticket already admitted" });
 };
-router.get("/consume/:key", ensureUserAuthorized, gateTicketMisses, consume);
-router.post("/consume/:key", ensureUserAuthorized, gateTicketMisses, consume);
+router.get("/consume/:key", ensureUserAuthorized, gateRoles, gateTicketMisses, consume);
+router.post("/consume/:key", ensureUserAuthorized, gateRoles, gateTicketMisses, consume);
 
 /** Accepts what the gate types, or the full link encoded in the QR code. */
 function keyFromScan(text: string) {
@@ -120,10 +123,10 @@ const scan = (admit: boolean) => async (req: Request, res: Response) => {
   }
   res.send({ ticket, event, admitted: true });
 };
-router.get("/scan/:code", ensureUserAuthorized, gateTicketMisses, scan(false));
-router.post("/scan/:code", ensureUserAuthorized, gateTicketMisses, scan(true));
+router.get("/scan/:code", ensureUserAuthorized, gateRoles, gateTicketMisses, scan(false));
+router.post("/scan/:code", ensureUserAuthorized, gateRoles, gateTicketMisses, scan(true));
 
-router.get("/summary", ensureUserAuthorized, async (req, res) => {
+router.get("/summary", ensureUserAuthorized, gateRoles, async (req, res) => {
   try {
     const event = typeof req.query.event === "string" ? req.query.event : undefined;
     const from = typeof req.query.from === "string" ? new Date(req.query.from) : undefined;

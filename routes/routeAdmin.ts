@@ -127,7 +127,7 @@ router.get("/payments", async (req, res, next) => {
   try {
     const payments = await paymentModel
       .find(filter)
-      .select("refId provider providerRef status amount currency phone event quantity issueError releasedBy releasedAt createdAt updatedAt")
+      .select("refId provider providerRef transactionId status amount currency phone event quantity issueError releasedBy releasedAt createdAt updatedAt")
       .sort({ createdAt: -1 })
       .limit(limit);
     res.send({ payments });
@@ -155,7 +155,8 @@ router.post("/payments/:refId/release", async (req, res, next) => {
   try {
     const released = await paymentModel.findOneAndUpdate(
       { refId, status: PaymentStatuses.pending },
-      { $set: { status: PaymentStatuses.expired, releasedBy: req.user!._id, releasedAt: new Date() } },
+      // A released merchant payment frees its transaction ID as well as its seats.
+      { $set: { status: PaymentStatuses.expired, releasedBy: req.user!._id, releasedAt: new Date() }, $unset: { claimedTransactionId: "" } },
       { returnDocument: "after" }
     );
     if (!released) {

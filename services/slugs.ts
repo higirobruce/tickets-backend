@@ -1,7 +1,7 @@
 import type { Model } from "mongoose";
 
-/** Words the API already uses where a slug would go: GET /events/mine. */
-const RESERVED = new Set(["mine"]);
+/** Words the API already uses where a slug would go: GET /events/mine and /events/assigned. */
+const RESERVED = new Set(["mine", "assigned"]);
 
 export const isObjectId = (value: string) => /^[0-9a-f]{24}$/i.test(value);
 

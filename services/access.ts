@@ -2,14 +2,9 @@ import mongoose from "mongoose";
 import { AuthUser } from "../middleware/auth";
 import { eventModel } from "../models/events";
 
-/** Admins and platform-wide gate staff work across every event; organisers and their staff only their own. */
+/** Only admins work across every event. */
 export function seesEveryEvent(user: AuthUser) {
-  return user.role === "admin" || (user.role === "staff" && !user.organiser);
-}
-
-/** The organiser whose events this user manages or scans. */
-export function organiserIdOf(user: AuthUser) {
-  return user.role === "staff" ? user.organiser : user._id;
+  return user.role === "admin";
 }
 
 export function canManageEvent(user: AuthUser, event: { owner?: any } | null) {
@@ -18,10 +13,16 @@ export function canManageEvent(user: AuthUser, event: { owner?: any } | null) {
   return user.role === "organiser" && String(event.owner || "") === user._id;
 }
 
-export async function ownedEventIds(user: AuthUser) {
-  const owner = organiserIdOf(user);
-  if (!owner) return [];
-  const events = await eventModel.find({ owner }).select("_id");
+/**
+ * The events an account works on: an organiser's own; for gate staff and agents the ones assigned to
+ * them, and for an organiser's staff only while those are still that organiser's.
+ */
+export async function workableEventIds(user: AuthUser) {
+  let filter: Record<string, unknown>;
+  if (user.role === "organiser") filter = { owner: user._id };
+  else if (user.events?.length) filter = { _id: { $in: user.events }, ...(user.organiser ? { owner: user.organiser } : {}) };
+  else return [];
+  const events = await eventModel.find(filter).select("_id");
   return events.map((e) => e._id);
 }
 
@@ -34,7 +35,7 @@ export async function ticketScope(user: AuthUser, eventId?: string) {
   if (seesEveryEvent(user)) {
     return eventId ? { event: new mongoose.Types.ObjectId(eventId) } : {};
   }
-  const owned = await ownedEventIds(user);
+  const owned = await workableEventIds(user);
   if (eventId) {
     return owned.some((id) => String(id) === eventId)
       ? { event: new mongoose.Types.ObjectId(eventId) }

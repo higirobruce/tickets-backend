@@ -14,7 +14,8 @@ import { validPassword } from "../services/users";
 import { emailConfigured, sendPasswordResetEmail } from "../services/email";
 import sendMessage from "../services/sms";
 import { webUrl } from "../services/tickets";
-import { AccountStatus, BLOCKED_MESSAGES, accountPhone, blockedReason } from "../services/accounts";
+import { AccountStatus, BLOCKED_MESSAGES, accountPhone, blockedReason, statusOf } from "../services/accounts";
+import { TEAM_ROLES, assignableEvents } from "../services/team";
 
 const RESET_TTL_MS = 60 * 60 * 1000;
 const CODE_TTL_MS = 15 * 60 * 1000;
@@ -47,7 +48,7 @@ async function allowFirstUserOrAdmin(req: Request, res: Response, next: NextFunc
 
 type AccountResult = { status: number; body: any };
 
-async function createAccount(body: any, role: string, organiser?: string, status: AccountStatus = "active"): Promise<AccountResult> {
+async function createAccount(body: any, role: string, organiser?: string, status: AccountStatus = "active", events: string[] = []): Promise<AccountResult> {
   const { lastName, firstName, email, password, phoneNumber, organisation } = body || {};
   if (!email || !password || !firstName) {
     return { status: 400, body: { errorMessage: "firstName, email and password are required" } };
@@ -68,6 +69,7 @@ async function createAccount(body: any, role: string, organiser?: string, status
       role,
       organiser,
       status,
+      events: TEAM_ROLES.includes(role) ? events : undefined,
     });
     return { status: 201, body: user };
   } catch (err: any) {
@@ -88,26 +90,53 @@ router.get("/me", ensureUserAuthorized, async (req, res) => {
   else res.status(404).send({ errorMessage: "User not found" });
 });
 
-/** Gate staff that belong to the calling organiser (admins see every organiser-owned staff account). */
+const CHOOSE_EVENTS = "Choose events from the list";
+
+/** The team: an organiser's own gate staff; for an admin every gate account and agent. */
 router.get("/staff", ensureUserAuthorized, requireRole("organiser", "admin"), async (req, res) => {
   const filter: Record<string, unknown> =
-    req.user!.role === "admin" ? { role: "staff", organiser: { $ne: null } } : { role: "staff", organiser: req.user!._id };
-  res.send(await userModel.find(filter).select("-password -salt").sort({ createdAt: 1 }));
+    req.user!.role === "admin" ? { role: { $in: TEAM_ROLES } } : { role: "staff", organiser: req.user!._id };
+  const members = await userModel.find(filter).select("-password -salt -reset -statusHistory").sort({ createdAt: 1 });
+  const organisers = await userModel.find({ _id: { $in: members.map((m) => m.organiser).filter(Boolean) } }).select("organisation firstName");
+  const names = new Map(organisers.map((o) => [String(o._id), o.organisation || o.firstName]));
+  res.send(members.map((m) => ({ ...publicUser(m), status: statusOf(m), organiserName: m.organiser ? names.get(String(m.organiser)) : undefined })));
 });
 
+/**
+ * Adds a gate account (organiser or admin) or an agent (admin only), assigned to the events given.
+ * An organiser's staff can be assigned to that organiser's events only.
+ */
 router.post("/staff", ensureUserAuthorized, requireRole("organiser", "admin"), async (req, res) => {
-  const organiser = req.user!.role === "admin" && req.body?.organiser ? String(req.body.organiser) : req.user!._id;
-  const result = await createAccount(req.body, "staff", organiser);
+  const isAdmin = req.user!.role === "admin";
+  const role = isAdmin && req.body?.role === "agent" ? "agent" : "staff";
+  const organiser = !isAdmin ? req.user!._id : role === "staff" && req.body?.organiser ? String(req.body.organiser) : undefined;
+  const events = await assignableEvents(req.body?.events ?? [], organiser);
+  if (!events) return res.status(400).send({ errorMessage: CHOOSE_EVENTS });
+  const result = await createAccount(req.body, role, organiser, "active", events);
   res.status(result.status).send(result.status === 201 ? publicUser(result.body) : result.body);
 });
 
-router.delete("/staff/:id", ensureUserAuthorized, requireRole("organiser", "admin"), async (req, res) => {
+/** The gate account or agent in :id that the caller may manage. */
+async function teamMember(req: Request) {
   const id = String(req.params.id);
-  if (!mongoose.Types.ObjectId.isValid(id)) return res.status(404).send({ errorMessage: "Staff account not found" });
-  const filter: any = { _id: id, role: "staff" };
-  if (req.user!.role !== "admin") filter.organiser = req.user!._id;
-  const removed = await userModel.findOneAndDelete(filter);
-  if (!removed) return res.status(404).send({ errorMessage: "Staff account not found" });
+  if (!mongoose.Types.ObjectId.isValid(id)) return null;
+  const filter: any = req.user!.role === "admin" ? { _id: id, role: { $in: TEAM_ROLES } } : { _id: id, role: "staff", organiser: req.user!._id };
+  return userModel.findOne(filter);
+}
+
+router.put("/staff/:id/events", ensureUserAuthorized, requireRole("organiser", "admin"), async (req, res) => {
+  const member = await teamMember(req);
+  if (!member) return res.status(404).send({ errorMessage: "Staff account not found" });
+  const events = await assignableEvents(req.body?.events, member.organiser ? String(member.organiser) : undefined);
+  if (!events) return res.status(400).send({ errorMessage: CHOOSE_EVENTS });
+  await userModel.updateOne({ _id: member._id }, { $set: { events } });
+  res.send({ events: events.map((id) => new mongoose.Types.ObjectId(id)) });
+});
+
+router.delete("/staff/:id", ensureUserAuthorized, requireRole("organiser", "admin"), async (req, res) => {
+  const member = await teamMember(req);
+  if (!member) return res.status(404).send({ errorMessage: "Staff account not found" });
+  await member.deleteOne();
   res.send({ removed: true });
 });
 

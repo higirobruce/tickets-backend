@@ -88,4 +88,12 @@ describe("rate limits", () => {
     expect((await scan(two.token, "M2222222")).status).toBe(200);
     for (let i = 0; i < 70; i++) expect((await scan(two.token, "M2222222")).status).toBe(409); // already used is not a guess
   });
+
+  it("limits logging in hard, but not an organiser managing their team", async () => {
+    const ip = via("203.0.113.9");
+    for (let i = 0; i < 40; i++) expect((await api().get("/users/staff").set(ip)).status).toBe(401);
+    for (let i = 0; i < 20; i++) expect((await api().post("/users/login").set(ip).send({})).status).toBe(401);
+    expect((await api().post("/users/login").set(ip).send({})).status).toBe(429);
+    expect((await api().post("/users/reset").set(ip).send({})).status).toBe(429);
+  });
 });

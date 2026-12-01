@@ -11,10 +11,14 @@ export interface PhoneRule { countryCode: string; pattern: string; hint: string 
 
 /** The contract every payment provider implements, so routes never branch on a provider name. */
 export interface PaymentProvider {
-  id: "momo" | "lumicash" | "stripe" | "mock";
+  id: "momo" | "lumicash" | "stripe" | "mock" | "merchant";
   label: string;
   currencies: string[];
   phone: PhoneRule | null;
+  /** Who can use it, shown beside the label. */
+  note?: string;
+  /** For payments the buyer makes themselves: the code to pay and the steps to follow. */
+  instructions?: { code: string; steps: string[] };
   lookup?(phone: string): Promise<{ ok: true; name?: string } | { ok: false; reason: string }>;
   start(input: StartInput): Promise<StartResult>;
   status(payment: any): Promise<StatusResult>;

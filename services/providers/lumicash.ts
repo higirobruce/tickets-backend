@@ -77,6 +77,7 @@ export function lumicashProvider(): PaymentProvider {
 
   return {
     id: "lumicash",
+    note: "for Lumitel subscribers",
     label: "Lumicash",
     currencies: ["BIF"],
     phone: { countryCode: "257", pattern: "^\\d{8}$", hint: "8-digit Lumicash number after +257" },

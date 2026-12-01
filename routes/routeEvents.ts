@@ -2,7 +2,7 @@ import { Router, Request, Response } from "express";
 import { ensureUserAuthorized, requireRole } from "../middleware/auth";
 import { createEvent, findEvent, getAllEvents } from "../controllers/controllerEvents";
 import { eventModel } from "../models/events";
-import { canManageEvent, seesEveryEvent } from "../services/access";
+import { canManageEvent, seesEveryEvent, workableEventIds } from "../services/access";
 import { eventDashboard } from "../services/dashboard";
 import { mergePackages, publicEvent } from "../services/events";
 import { issueTickets, toInternational } from "../services/tickets";
@@ -51,6 +51,13 @@ router.get("/", async (req, res) => {
 router.get("/mine", ensureUserAuthorized, async (req, res) => {
   const filter = seesEveryEvent(req.user!) ? {} : { owner: req.user!._id };
   const [events, hidden] = await Promise.all([eventModel.find(filter).sort({ date: -1 }), inactiveOwners()]);
+  res.send(events.map((event) => marked(event, hidden)));
+});
+
+/** The events the caller works on: for gate staff and agents, the ones assigned to them. */
+router.get("/assigned", ensureUserAuthorized, async (req, res) => {
+  const filter = seesEveryEvent(req.user!) ? {} : { _id: { $in: await workableEventIds(req.user!) } };
+  const [events, hidden] = await Promise.all([eventModel.find(filter).sort({ date: 1 }), inactiveOwners()]);
   res.send(events.map((event) => marked(event, hidden)));
 });
 

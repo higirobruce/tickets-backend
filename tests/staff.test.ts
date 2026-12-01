@@ -18,7 +18,7 @@ describe("organiser-managed gate staff", () => {
     const other = await organiserWithEvent("other@example.com");
 
     const created = await api().post("/users/staff").set(bearer(owner.token))
-      .send({ firstName: "Gate", lastName: "One", email: "gate@example.com", password: "gate-pass-1" });
+      .send({ firstName: "Gate", lastName: "One", email: "gate@example.com", password: "gate-pass-1", events: [event._id] });
     expect(created.status).toBe(201);
     expect(created.body.role).toBe("staff");
     expect(created.body.organiser).toBe(owner.user._id);
@@ -65,10 +65,10 @@ describe("organiser-managed gate staff", () => {
     expect((await api().post("/users/staff").send({ firstName: "B", email: "b@example.com", password: "pw-123456" })).status).toBe(401);
   });
 
-  it("platform staff created by an admin still scan everything", async () => {
+  it("platform staff created by an admin scan the events assigned to them", async () => {
     const admin = await registerAndLogin("admin@example.com");
     const { event } = await organiserWithEvent();
-    await api().post("/users").set(bearer(admin.token)).send({ firstName: "Door", email: "door@example.com", password: "pw-123456" });
+    await api().post("/users/staff").set(bearer(admin.token)).send({ firstName: "Door", email: "door@example.com", password: "pw-123456", events: [event._id] });
     const login = await api().post("/users/login").send({ username: "door@example.com", password: "pw-123456" });
     await ticketModel.create({ number: 5, qrCode: "x", event: dbId(event._id) });
     expect((await api().post("/tickets/consume/5").set(bearer(login.body.token))).status).toBe(200);
