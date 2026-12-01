@@ -6,6 +6,7 @@ import { canManageEvent, seesEveryEvent } from "../services/access";
 import { eventDashboard } from "../services/dashboard";
 import { mergePackages, publicEvent } from "../services/events";
 import { issueTickets, toInternational } from "../services/tickets";
+import { ticketRef } from "../services/ticketCodes";
 import { reserveCapacity } from "../services/payments";
 import { ticketModel } from "../models/tickets";
 import sendMessage from "../services/sms";
@@ -97,10 +98,10 @@ router.get("/:id/attendees.csv", ensureUserAuthorized, async (req, res) => {
   const event = await loadManagedEvent(req, res);
   if (!event) return;
   const tickets = await ticketModel.find({ event: event._id }).sort({ number: 1 });
-  const rows = [["number", "package", "status", "phone", "buyer", "email", "amount", "currency", "purchased_at", "checked_in_at"]];
+  const rows = [["ticket", "package", "status", "phone", "buyer", "email", "amount", "currency", "purchased_at", "checked_in_at"]];
   for (const t of tickets as any[]) {
     rows.push([
-      t.number,
+      ticketRef(t),
       t.ticketPackage?.title,
       t.status,
       toInternational(t.payment?.phone ?? t.momoPayload?.payer?.partyId) || "",

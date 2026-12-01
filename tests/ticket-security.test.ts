@@ -1,0 +1,114 @@
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import sendMessage from "../services/sms";
+import { ticketModel } from "../models/tickets";
+import { issueTickets } from "../services/tickets";
+import { newTicketCode, ticketQuery, ticketRef } from "../services/ticketCodes";
+import { api, eventBody, registerOrganiser } from "./helpers";
+
+vi.mock("../services/sms", () => ({ default: vi.fn() }));
+const smsMock = sendMessage as unknown as ReturnType<typeof vi.fn>;
+beforeEach(() => smsMock.mockReset());
+
+const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
+
+/** An organiser, their event and one sold ticket with everything private filled in. */
+async function sold() {
+  const owner = await registerOrganiser();
+  const { body: event } = await api().post("/events").set(bearer(owner.token)).send(eventBody());
+  const [ticket]: any[] = await issueTickets({
+    quantity: 1,
+    event: event._id,
+    ticketPackage: event.packages[0],
+    phone: "25779000111",
+    buyer: { name: "Aline", email: "aline@example.com" },
+    payment: { provider: "lumicash", ref: "LC1", amount: 5000, currency: "BIF", phone: "25779000111" },
+  });
+  return { owner, event, ticket };
+}
+
+describe("ticket codes", () => {
+  it("are eight random characters without look-alikes, never only digits", () => {
+    const codes = Array.from({ length: 2000 }, newTicketCode);
+    for (const code of codes) {
+      expect(code).toMatch(/^[0-9A-HJKMNP-TV-Z]{8}$/);
+      expect(code).toMatch(/[A-Z]/);
+    }
+    expect(new Set(codes).size).toBe(codes.length);
+  });
+
+  it("read the way people type them", () => {
+    for (const typed of ["K70M-1F1D", "k70m1f1d", " k70m 1f1d ", "K7OM-IFLD"]) expect(ticketQuery(typed)).toEqual({ code: "K70M1F1D" });
+    for (const junk of ["", "hello", "K70M-1F1", "K70M-1F1DX", "U70M1F1D", "5f0000000000000000000001", "{$ne:1}"]) expect(ticketQuery(junk)).toBeNull();
+    expect(ticketRef({ code: "K70M1F1D", number: 10000001 })).toBe("K70M-1F1D");
+    expect(ticketRef({ number: 10000001 })).toBe("10000001");
+  });
+
+  it("go into the QR link and the SMS", async () => {
+    const { ticket } = await sold();
+    expect(ticket.code).toHaveLength(8);
+    const [, message] = smsMock.mock.calls[0];
+    expect(message).toContain(ticketRef(ticket));
+    expect(message).toContain(`http://api.test/tickets/validate/${ticket.code}?showOnly=1`);
+    expect(message).not.toContain(String(ticket.number));
+    const link = await api().get(`/tickets/validate/${ticket.code}?showOnly=1`);
+    expect(link.headers.location).toBe(`http://web.test/tickets/${ticket.code}?showOnly=1`);
+  });
+});
+
+describe("someone who does not hold a ticket", () => {
+  it("cannot reach it by its number, signed in or not", async () => {
+    const { owner, ticket } = await sold();
+    const n = ticket.number;
+    for (const path of [`/tickets/${n}`, `/tickets/validate/${n}`, `/tickets/show/${n}`]) expect((await api().get(path)).status).toBe(404);
+    for (const path of [`/tickets/scan/${n}`, `/tickets/consume/${n}`]) expect((await api().post(path).set(bearer(owner.token))).status).toBe(404);
+    expect((await ticketModel.findById(ticket._id))!.status).toBe("pending");
+  });
+
+  it("sees nothing about the buyer or the payment, even with the code", async () => {
+    const { ticket } = await sold();
+    const res = await api().get(`/tickets/${ticket.code}`);
+    expect(res.status).toBe(200);
+    expect(Object.keys(res.body).sort()).toEqual(["code", "event", "qrCode", "status", "ticketPackage", "updatedAt"]);
+    expect(Object.keys(res.body.ticketPackage).sort()).toEqual(["currency", "price", "title"]);
+    expect(JSON.stringify(res.body)).not.toMatch(/Aline|aline@|79000111|LC1/);
+  });
+
+  it("cannot open it by database id", async () => {
+    const { owner, ticket } = await sold();
+    const stranger = await registerOrganiser("other@example.com", "Other");
+    expect((await api().get(`/tickets/${ticket._id}`)).status).toBe(401);
+    expect((await api().get(`/tickets/${ticket._id}`).set(bearer(stranger.token))).status).toBe(403);
+    const mine = await api().get(`/tickets/${ticket._id}`).set(bearer(owner.token));
+    expect(mine.status).toBe(200);
+    expect(mine.body.buyer.name).toBe("Aline");
+  });
+
+  it("cannot make a ticket for someone else's event, or use the removed routes", async () => {
+    const { event, ticket } = await sold();
+    const attacker = await registerOrganiser("other@example.com", "Other");
+    await api().post("/users/staff").set(bearer(attacker.token)).send({ firstName: "Fake", email: "fake@example.com", password: "pw-123456" });
+    const { body: staff } = await api().post("/users/login").send({ username: "fake@example.com", password: "pw-123456" });
+    for (const token of [staff.token, attacker.token]) {
+      for (const path of ["/tickets", "/tickets/batch/2", "/tickets/fromPayload", `/tickets/sell/${ticket.number}`, "/momo/requestToPay", "/momo/sendSMS", "/momo/getToken"]) {
+        const res = await api().post(path).set(bearer(token)).send({ event: event._id, ticketPackage: event.packages[0], partyId: "25779000333", ticketNumber: 1, eventTitle: "words" });
+        expect([path, res.status]).toEqual([path, 404]);
+      }
+    }
+    expect((await api().post(`/tickets/scan/${ticket.code}`).set(bearer(staff.token))).status).toBe(403);
+    expect(await ticketModel.countDocuments()).toBe(1);
+    expect(smsMock).toHaveBeenCalledTimes(1); // only the buyer's own
+  });
+});
+
+describe("the gate", () => {
+  it("admits a typed code or a scanned link once", async () => {
+    const { owner, ticket } = await sold();
+    const typed = ticketRef(ticket).toLowerCase();
+    const look = await api().get(`/tickets/scan/${typed}`).set(bearer(owner.token));
+    expect(look.body.ticket.code).toBe(ticket.code);
+    const link = encodeURIComponent(`http://api.test/tickets/validate/${ticket.code}`);
+    expect((await api().post(`/tickets/scan/${link}`).set(bearer(owner.token))).body.admitted).toBe(true);
+    expect((await api().post(`/tickets/scan/${typed}`).set(bearer(owner.token))).status).toBe(409);
+    expect((await api().post("/tickets/scan/not-a-ticket").set(bearer(owner.token))).status).toBe(400);
+  });
+});

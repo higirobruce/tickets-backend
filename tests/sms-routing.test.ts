@@ -20,7 +20,7 @@ describe("sms routing", () => {
     expect(languageFor("+250788123456")).toBe("rw");
   });
   it("templates: rw unchanged, fr for Burundi, rn falls back to fr", () => {
-    const p = { eventTitle: "Bujumbura Live", number: 10000001, link: "http://api.test/tickets/validate/10000001?showOnly=1", packageTitle: "VIP", price: 7000, currency: "BIF" };
+    const p = { eventTitle: "Bujumbura Live", ref: "10000001", link: "http://api.test/tickets/validate/10000001?showOnly=1", packageTitle: "VIP", price: 7000, currency: "BIF" };
     expect(ticketText("rw", p)).toBe("Ikaze mu gitaramo Bujumbura Live. Itike yanyu 10000001 mwayibona aha http://api.test/tickets/validate/10000001?showOnly=1. Mwaguze VIP ticket - igura 7000 BIF");
     expect(ticketText("fr", p)).toBe("Bienvenue à Bujumbura Live. Votre billet 10000001 est ici http://api.test/tickets/validate/10000001?showOnly=1. Vous avez acheté VIP - 7000 BIF");
     expect(ticketText("rn", p)).toBe(ticketText("fr", p));

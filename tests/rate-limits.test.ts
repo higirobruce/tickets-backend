@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
-import { api } from "./helpers";
+import { api, registerOrganiser, seedEvent } from "./helpers";
+import { ticketModel } from "../models/tickets";
 
 // Limits are skipped under test. Turn them on before the app is imported.
 vi.hoisted(() => {
@@ -27,7 +28,7 @@ describe("rate limits", () => {
 
   it("keeps every other local request limited", async () => {
     expect(limitOf(await api().post("/events"))).toBe("600");
-    expect(limitOf(await api().get("/tickets/byNumber/1"))).toBe("600");
+    expect(limitOf(await api().get("/tickets/10000001"))).toBe("600");
   });
 
   it("gives payment status checks their own allowance, separate from starting payments", async () => {
@@ -58,5 +59,33 @@ describe("rate limits", () => {
     const res = await api().post("/payments/momo/callback").set(via("203.0.113.3")).send({ externalId: "unknown" });
     expect(res.status).toBe(404);
     expect(limitOf(res)).toBe("900");
+  });
+
+  it("blocks an address after 20 wrong ticket codes, without counting right ones", async () => {
+    const ip = via("203.0.113.5");
+    await ticketModel.create({ number: 1, code: "K70M1F1D", qrCode: "x" });
+    for (let i = 0; i < 30; i++) expect((await api().get("/tickets/K70M-1F1D").set(ip)).status).toBe(200);
+    for (let i = 0; i < 20; i++) {
+      // Every way of opening a ticket draws on the same allowance.
+      const path = ["/tickets/AAAA000", "/tickets/validate/ZZZZ0000", "/tickets/show/10000001"][i % 3];
+      expect((await api().get(path).set(ip)).status).toBe(404);
+    }
+    const blocked = await api().get("/tickets/ZZZZ0001").set(ip);
+    expect(blocked.status).toBe(429);
+    expect(blocked.body.errorMessage).toMatch(/wrong ticket codes/);
+    expect((await api().get("/tickets/K70M-1F1D").set(via("203.0.113.6"))).status).toBe(200);
+  });
+
+  it("limits wrong codes at the gate for each account, not the whole venue", async () => {
+    const one = await registerOrganiser("one@example.com");
+    const two = await registerOrganiser("two@example.com");
+    const event = await seedEvent({ owner: two.user._id });
+    await ticketModel.create({ number: 2, code: "M2222222", qrCode: "x", event: event._id });
+    const venue = via("203.0.113.7");
+    const scan = (token: string, code: string) => api().post(`/tickets/scan/${code}`).set(venue).set({ Authorization: `Bearer ${token}` });
+    for (let i = 0; i < 60; i++) expect((await scan(one.token, "ZZZZ0000")).status).toBe(404);
+    expect((await scan(one.token, "ZZZZ0000")).status).toBe(429);
+    expect((await scan(two.token, "M2222222")).status).toBe(200);
+    for (let i = 0; i < 70; i++) expect((await scan(two.token, "M2222222")).status).toBe(409); // already used is not a guess
   });
 });

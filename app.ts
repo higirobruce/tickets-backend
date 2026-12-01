@@ -6,7 +6,6 @@ import mongoose from "mongoose";
 
 import usersRoute from "./routes/routeUsers";
 import eventsRoute from "./routes/routeEvents";
-import momoRoute from "./routes/routeMomo";
 import paymentsRoute from "./routes/routePayments";
 import ticketsRoute from "./routes/routeTickets";
 import adminRoute from "./routes/routeAdmin";
@@ -84,7 +83,6 @@ app.use(
 
 // Credential and payment endpoints get tight limits; everything else a generous one.
 app.use(["/users/login", "/users/register", "/users"], limiter(20));
-app.use("/momo", limiter(60));
 // Anyone may sign up as an organiser, so uploading is limited. Only uploads count.
 app.use("/uploads", limiter(30, 15, (req) => req.method !== "POST"));
 // Lookup names a wallet holder, so it is limited hard against enumeration.
@@ -100,7 +98,6 @@ app.use(
 
 app.use("/users", usersRoute);
 app.use("/events", eventsRoute);
-app.use("/momo", momoRoute);
 app.use("/payments", paymentsRoute);
 app.use("/tickets", ticketsRoute);
 app.use("/admin", adminRoute);

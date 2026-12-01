@@ -1,9 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { fetchMock } from "./setup";
 import { api, seedEvent, registerOrganiser, eventBody } from "./helpers";
 import { ticketModel } from "../models/tickets";
 import { eventModel } from "../models/events";
 import { paymentModel } from "../models/payments";
+import { resetProviders } from "../services/providers/registry";
 
 vi.mock("../services/sms", () => ({ default: vi.fn() }));
 
@@ -13,17 +14,17 @@ const successful = (over: any = {}) => ({
   payer: { partyIdType: "MSISDN", partyId: "250788123456" }, ...over,
 });
 
+const envSnap = { ...process.env };
+beforeEach(() => { process.env.PAYMENT_PROVIDERS = "momo"; resetProviders(); });
+afterEach(() => { process.env = { ...envSnap }; resetProviders(); });
+
 async function start(event: any, pkg: any, quantity = 1) {
   fetchMock.mockResolvedValueOnce(momo({ access_token: "tok" })).mockResolvedValueOnce(momo({}, 202));
-  return api().post("/momo/requestToPay").send({
-    amount: String(pkg.price * quantity), currency: "RWF",
-    payer: { partyIdType: "MSISDN", partyId: "250788123456" },
-    eventId: String(event._id), ticketPackage: pkg, quantity,
-  });
+  return api().post("/payments/start").send({ provider: "momo", eventId: String(event._id), packageId: String(pkg._id), quantity, phone: "788123456" });
 }
 
 describe("MoMo callback", () => {
-  it("requestToPay registers a callback URL and uses the reference as externalId", async () => {
+  it("starting registers a callback URL and uses the reference as externalId", async () => {
     const event = await seedEvent();
     const res = await start(event, event.packages[0]);
     expect(res.status).toBe(202);
@@ -37,14 +38,14 @@ describe("MoMo callback", () => {
     const { refId } = (await start(event, event.packages[0])).body;
 
     fetchMock.mockResolvedValueOnce(momo({ access_token: "tok" })).mockResolvedValueOnce(momo(successful()));
-    const cb = await api().post("/momo/callback").send(successful({ externalId: refId }));
+    const cb = await api().post("/payments/momo/callback").send(successful({ externalId: refId }));
     expect(cb.status).toBe(200);
     expect(await ticketModel.countDocuments()).toBe(1);
 
     // MTN may deliver the callback twice; the buyer may also still be polling.
     fetchMock.mockResolvedValueOnce(momo({ access_token: "tok" })).mockResolvedValueOnce(momo(successful()));
-    await api().post("/momo/callback").send(successful({ externalId: refId }));
-    const poll = await api().get(`/momo/statusOfRequest/${refId}`);
+    await api().post("/payments/momo/callback").send(successful({ externalId: refId }));
+    const poll = await api().get(`/payments/${refId}`);
     expect(poll.body.status).toBe("SUCCESSFUL");
     expect(poll.body.tickets).toHaveLength(1);
     expect(await ticketModel.countDocuments()).toBe(1);
@@ -54,13 +55,13 @@ describe("MoMo callback", () => {
     const event = await seedEvent();
     const { refId } = (await start(event, event.packages[0])).body;
     fetchMock.mockResolvedValueOnce(momo({ access_token: "tok" })).mockResolvedValueOnce(momo({ status: "PENDING" }));
-    const cb = await api().post("/momo/callback").send(successful({ externalId: refId }));
+    const cb = await api().post("/payments/momo/callback").send(successful({ externalId: refId }));
     expect(cb.status).toBe(200);
     expect(await ticketModel.countDocuments()).toBe(0);
   });
 
   it("an unknown reference in a callback is a 404", async () => {
-    const cb = await api().post("/momo/callback").send(successful({ externalId: "nope" }));
+    const cb = await api().post("/payments/momo/callback").send(successful({ externalId: "nope" }));
     expect(cb.status).toBe(404);
   });
 });
@@ -102,7 +103,7 @@ describe("package capacity", () => {
     expect((await start(event, pkg, 1)).status).toBe(409);
     fetchMock.mockReset(); // the refused request never reached MTN, so its scripted responses are still queued
     fetchMock.mockResolvedValueOnce(momo({ access_token: "tok" })).mockResolvedValueOnce(momo({ status: "FAILED", reason: "PAYER_NOT_FOUND" }));
-    await api().get(`/momo/statusOfRequest/${refId}`);
+    await api().get(`/payments/${refId}`);
     expect((await start(event, pkg, 1)).status).toBe(202);
   });
 

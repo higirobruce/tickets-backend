@@ -1,60 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import sendMessage from "../services/sms";
+import { describe, it, expect, vi } from "vitest";
 import { api, registerAndLogin, seedEvent } from "./helpers";
 import { ticketModel } from "../models/tickets";
 
 vi.mock("../services/sms", () => ({ default: vi.fn() }));
 
-const smsMock = sendMessage as unknown as ReturnType<typeof vi.fn>;
-beforeEach(() => smsMock.mockReset());
-
 describe("ticket endpoints", () => {
-  it("batch creation returns the saved tickets and sends no SMS to nobody", async () => {
-    const { token } = await registerAndLogin();
-    const event = await seedEvent();
-    const res = await api()
-      .post("/tickets/batch/3")
-      .set("Authorization", `Bearer ${token}`)
-      .send({ ticketPackage: { title: "VIP", price: 20000 }, event: String(event._id) });
-    expect(res.status).toBe(201);
-    expect(res.body).toHaveLength(3);
-    expect(res.body[0].number).toBeTypeOf("number");
-    expect(res.body.map((t: any) => t.number)).toEqual(
-      Array.from(new Set(res.body.map((t: any) => t.number)))
-    );
-    expect(await ticketModel.countDocuments()).toBe(3);
-    expect(smsMock).not.toHaveBeenCalled();
-  });
-
-  it("batch creation sends the SMS when a phone is given", async () => {
-    const { token } = await registerAndLogin();
-    const event = await seedEvent({ title: "Gospel Night Kigali" });
-    await api()
-      .post("/tickets/batch/2")
-      .set("Authorization", `Bearer ${token}`)
-      .send({ ticketPackage: { title: "VIP", price: 20000 }, event: String(event._id), phone: "250788000111" });
-    expect(smsMock).toHaveBeenCalledTimes(2);
-    expect(smsMock.mock.calls[0][0]).toBe("+250788000111");
-    expect(smsMock.mock.calls[0][1]).toContain("Gospel Night Kigali");
-  });
-
-  it("re-issue from payload returns the saved tickets", async () => {
-    const { token } = await registerAndLogin();
-    const event = await seedEvent();
-    const res = await api()
-      .post("/tickets/fromPayload")
-      .set("Authorization", `Bearer ${token}`)
-      .send({
-        quantity: 2,
-        event: String(event._id),
-        ticketPackage: { title: "Regular", price: 5000 },
-        momoPayload: { payer: { partyId: "250788000222" }, amount: "10000" },
-      });
-    expect(res.status).toBe(201);
-    expect(res.body).toHaveLength(2);
-    expect(smsMock).toHaveBeenCalledTimes(2);
-  });
-
   it("ticket listing filters by event instead of a hardcoded id", async () => {
     const { token } = await registerAndLogin();
     const a = await seedEvent({ title: "A" });
@@ -72,20 +22,19 @@ describe("ticket endpoints", () => {
 
   it("validate and show redirect to the configured web host", async () => {
     await ticketModel.create({ number: 777, qrCode: "x" });
-    const t = await ticketModel.findOne({ number: 777 });
     const validate = await api().get("/tickets/validate/777?showOnly=1");
     expect(validate.status).toBe(302);
-    expect(validate.headers.location).toBe(`http://web.test/tickets/${t!._id}?showOnly=1`);
+    expect(validate.headers.location).toBe("http://web.test/tickets/777?showOnly=1");
     const show = await api().get("/tickets/show/777");
-    expect(show.headers.location).toBe(`http://web.test/tickets/${t!._id}?showOnly=1`);
+    expect(show.headers.location).toBe("http://web.test/tickets/777?showOnly=1");
   });
 
-  it("tickets can be fetched by number", async () => {
+  it("tickets sold before codes still open by their number", async () => {
     await ticketModel.create({ number: 888, qrCode: "x", ticketPackage: { title: "VIP", price: 1 } });
-    const res = await api().get("/tickets/byNumber/888");
+    const res = await api().get("/tickets/888");
     expect(res.status).toBe(200);
     expect(res.body.number).toBe(888);
-    expect((await api().get("/tickets/byNumber/1")).status).toBe(404);
+    expect((await api().get("/tickets/1")).status).toBe(404);
   });
 
   it("consume records the logged-in user and is rejected anonymously", async () => {
@@ -97,7 +46,7 @@ describe("ticket endpoints", () => {
     expect(res.body.status).toBe("consumed");
     expect(res.body.consumedBy).toBe(user._id);
     const again = await api().post("/tickets/consume/999").set("Authorization", `Bearer ${token}`);
-    expect(again.status).toBe(404);
+    expect(again.status).toBe(409);
   });
 
   it("summary counts every paid ticket regardless of date and can filter by event", async () => {

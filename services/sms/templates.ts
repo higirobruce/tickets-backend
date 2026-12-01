@@ -2,7 +2,8 @@ import type { Language } from "./routes";
 
 export interface TicketTextParams {
   eventTitle?: string;
-  number: number;
+  /** The ticket code as people read it. */
+  ref: string;
   link: string;
   packageTitle?: string;
   price?: number;
@@ -16,12 +17,12 @@ export function ticketText(lang: Language, p: TicketTextParams): string {
   if (lang === "rw") {
     const greeting = p.eventTitle ? `Ikaze mu gitaramo ${p.eventTitle}.` : "Ikaze.";
     const price = p.price != null ? ` - igura ${p.price} ${currency}` : "";
-    return `${greeting} Itike yanyu ${p.number} mwayibona aha ${p.link}. Mwaguze ${pkg} ticket${price}`;
+    return `${greeting} Itike yanyu ${p.ref} mwayibona aha ${p.link}. Mwaguze ${pkg} ticket${price}`;
   }
   const price = p.price != null ? ` - ${p.price} ${currency}` : "";
   if (lang === "en") {
-    return `Welcome to ${p.eventTitle ?? ""}. Your ticket ${p.number} is here ${p.link}. You bought ${pkg}${price}`;
+    return `Welcome to ${p.eventTitle ?? ""}. Your ticket ${p.ref} is here ${p.link}. You bought ${pkg}${price}`;
   }
   // Kirundi has no template yet; Burundi buyers read French.
-  return `Bienvenue à ${p.eventTitle ?? ""}. Votre billet ${p.number} est ici ${p.link}. Vous avez acheté ${pkg}${price}`;
+  return `Bienvenue à ${p.eventTitle ?? ""}. Votre billet ${p.ref} est ici ${p.link}. Vous avez acheté ${pkg}${price}`;
 }

@@ -37,8 +37,7 @@ describe("authorisation", () => {
       api().get("/tickets/summary"),
       api().get("/tickets/consume/10000001"),
       api().post("/events").send({}),
-      api().post("/tickets/batch/2").send({}),
-      api().post("/momo/sendSMS").send({}),
+      api().post("/tickets/scan/10000001"),
     ];
     for (const c of await Promise.all(checks)) expect(c.status).toBe(401);
   });

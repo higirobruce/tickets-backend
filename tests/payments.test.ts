@@ -1,9 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import sendMessage from "../services/sms";
 import { fetchMock } from "./setup";
 import { api, seedEvent } from "./helpers";
 import { ticketModel } from "../models/tickets";
 import { paymentModel, PaymentStatuses } from "../models/payments";
+import { resetProviders } from "../services/providers/registry";
 
 vi.mock("../services/sms", () => ({ default: vi.fn() }));
 
@@ -18,26 +19,22 @@ function momoResponse(body: any, status = 200) {
   };
 }
 
+const envSnap = { ...process.env };
 beforeEach(() => {
   smsMock.mockReset();
+  process.env.PAYMENT_PROVIDERS = "momo";
+  resetProviders();
 });
+afterEach(() => { process.env = { ...envSnap }; resetProviders(); });
+
+const purchase = (event: any) =>
+  api().post("/payments/start").send({ provider: "momo", eventId: String(event._id), packageId: String(event.packages[0]._id), quantity: 1, phone: "788123456" });
 
 async function startPayment(event: any) {
   fetchMock
     .mockResolvedValueOnce(momoResponse({ access_token: "tok" })) // token
     .mockResolvedValueOnce(momoResponse({}, 202)); // requesttopay
-  const res = await api()
-    .post("/momo/requestToPay")
-    .send({
-      amount: "5000",
-      currency: "RWF",
-      payer: { partyIdType: "MSISDN", partyId: "250788123456" },
-      payerMessage: "Buying",
-      payeeNote: "Note",
-      eventId: String(event._id),
-      ticketPackage: { title: "Regular", price: 5000, currency: "RWF" },
-    });
-  return res;
+  return purchase(event);
 }
 
 function mockSuccessfulStatus() {
@@ -55,7 +52,7 @@ function mockSuccessfulStatus() {
 }
 
 describe("MoMo payment flow", () => {
-  it("requestToPay returns a refId and records the payment", async () => {
+  it("starting returns a refId and records the payment", async () => {
     const event = await seedEvent();
     const res = await startPayment(event);
     expect(res.status).toBe(202);
@@ -67,13 +64,13 @@ describe("MoMo payment flow", () => {
     const { refId } = (await startPayment(event)).body;
 
     mockSuccessfulStatus();
-    const first = await api().get(`/momo/statusOfRequest/${refId}`);
+    const first = await api().get(`/payments/${refId}`);
     expect(first.status).toBe(200);
     expect(first.body.status).toBe("SUCCESSFUL");
     expect(first.body.tickets).toHaveLength(1);
 
     mockSuccessfulStatus();
-    const second = await api().get(`/momo/statusOfRequest/${refId}`);
+    const second = await api().get(`/payments/${refId}`);
     expect(second.body.status).toBe("SUCCESSFUL");
     expect(second.body.tickets).toHaveLength(1);
 
@@ -85,7 +82,7 @@ describe("MoMo payment flow", () => {
     const event = await seedEvent();
     const { refId } = (await startPayment(event)).body;
     mockSuccessfulStatus();
-    await api().get(`/momo/statusOfRequest/${refId}`);
+    await api().get(`/payments/${refId}`);
 
     const ticket = await ticketModel.findOne();
     expect(String(ticket!.event)).toBe(String(event._id));
@@ -98,7 +95,7 @@ describe("MoMo payment flow", () => {
     const event = await seedEvent({ title: "Rubavu Beach Party" });
     const { refId } = (await startPayment(event)).body;
     mockSuccessfulStatus();
-    await api().get(`/momo/statusOfRequest/${refId}`);
+    await api().get(`/payments/${refId}`);
 
     const [to, message] = smsMock.mock.calls[0];
     expect(to).toBe("+250788123456");
@@ -113,7 +110,7 @@ describe("MoMo payment flow", () => {
     fetchMock
       .mockResolvedValueOnce(momoResponse({ access_token: "tok" }))
       .mockResolvedValueOnce(momoResponse({ status: "PENDING" }));
-    const res = await api().get(`/momo/statusOfRequest/${refId}`);
+    const res = await api().get(`/payments/${refId}`);
     expect(res.body.status).toBe("PENDING");
     expect(await ticketModel.countDocuments()).toBe(0);
   });
@@ -124,34 +121,19 @@ describe("MoMo payment flow", () => {
     fetchMock
       .mockResolvedValueOnce(momoResponse({ access_token: "tok" }))
       .mockResolvedValueOnce(momoResponse({}, 500));
-    const res = await api().get(`/momo/statusOfRequest/${refId}`);
+    const res = await api().get(`/payments/${refId}`);
     expect(res.status).toBe(502);
   });
 
-  it("a failed requesttopay with an empty statusText responds 502 with a fallback message and marks the payment FAILED", async () => {
+  it("a refused requesttopay with an empty statusText answers 402 and marks the payment FAILED", async () => {
     const event = await seedEvent();
     fetchMock
       .mockResolvedValueOnce(momoResponse({ access_token: "tok" }))
       .mockResolvedValueOnce({ ok: false, status: 500, statusText: "", json: async () => ({}) });
-    const res = await api().post("/momo/requestToPay").send({
-      amount: "5000",
-      currency: "RWF",
-      payer: { partyIdType: "MSISDN", partyId: "250788123456" },
-      eventId: String(event._id),
-      ticketPackage: { title: "Regular", price: 5000, currency: "RWF" },
-    });
-    expect(res.status).toBe(502);
-    expect(res.body.message).toBe("Payment request failed");
+    const res = await purchase(event);
+    expect(res.status).toBe(402);
+    expect(res.body.status).toBe("FAILED");
     const payment = await paymentModel.findOne({ refId: res.body.refId });
     expect(payment?.status).toBe(PaymentStatuses.failed);
-  });
-});
-
-describe("legacy requestToPay input", () => {
-  it("a non-numeric amount is a 400, not a 500", async () => {
-    const res = await api().post("/momo/requestToPay").send({ amount: "abc", currency: "RWF", payer: { partyIdType: "MSISDN", partyId: "250788123456" } });
-    expect(res.status).toBe(400); expect(res.body).toEqual({ errorMessage: "amount must be a number" });
-    expect(await paymentModel.countDocuments()).toBe(0);
-    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

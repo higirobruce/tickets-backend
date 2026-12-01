@@ -7,6 +7,7 @@ import sendMessage from "../services/sms";
 import { languageFor, routeFor, type Language } from "./sms/routes";
 import { ticketText } from "./sms/templates";
 import { emailConfigured, sendTicketEmail } from "./email";
+import { newTicketCode, ticketKey, ticketRef, type TicketName } from "./ticketCodes";
 
 export const TICKET_NUMBER_START = 10000000;
 const DUPLICATE_KEY = 11000;
@@ -21,8 +22,9 @@ export function webUrl() {
   return (process.env.TICKETS_WEB_URL || "https://tikeventz.com").replace(/\/$/, "");
 }
 
-export function validateUrl(number: number, showOnly = false) {
-  const base = `${backendUrl()}/tickets/validate/${number}`;
+/** The link in the SMS and, without `showOnly`, in the QR code. */
+export function validateUrl(key: string, showOnly = false) {
+  const base = `${backendUrl()}/tickets/validate/${key}`;
   return showOnly ? `${base}?showOnly=1` : base;
 }
 
@@ -31,11 +33,11 @@ export async function nextTicketNumber() {
   return Math.max(TICKET_NUMBER_START, (last?.number ?? 0) + 1);
 }
 
-export function ticketSms(eventTitle: string | undefined, number: number, ticketPackage: any, language: Language = "fr") {
+export function ticketSms(eventTitle: string | undefined, ticket: TicketName, ticketPackage: any, language: Language = "fr") {
   return ticketText(language, {
     eventTitle,
-    number,
-    link: validateUrl(number, true),
+    ref: ticketRef(ticket),
+    link: validateUrl(ticketKey(ticket), true),
     packageTitle: ticketPackage?.title,
     price: ticketPackage?.price,
     currency: ticketPackage?.currency,
@@ -83,7 +85,7 @@ export async function issueTickets(options: IssueOptions) {
 
   const saved: any[] = [];
   for (let i = 0; i < quantity; i++) {
-    saved.push(await createWithFreshNumber({
+    saved.push(await createWithFreshCode({
       ticketPackage: options.ticketPackage,
       event: eventId,
       momoPayload: options.momoPayload,
@@ -98,7 +100,7 @@ export async function issueTickets(options: IssueOptions) {
 
   if (phone) {
     for (const ticket of saved) {
-      sendMessage(phone, ticketSms(eventDoc?.title, ticket.number, options.ticketPackage, language), "TIKEVENTZ");
+      sendMessage(phone, ticketSms(eventDoc?.title, ticket, options.ticketPackage, language), "TIKEVENTZ");
     }
   }
   const email = options.buyer?.email;
@@ -111,15 +113,16 @@ export async function issueTickets(options: IssueOptions) {
   return saved;
 }
 
-async function createWithFreshNumber(fields: any) {
+async function createWithFreshCode(fields: any) {
   for (let attempt = 0; attempt < MAX_NUMBER_RETRIES; attempt++) {
     const number = await nextTicketNumber();
-    const qrCode = await QRCode.toDataURL(validateUrl(number));
+    const code = newTicketCode();
+    const qrCode = await QRCode.toDataURL(validateUrl(code));
     try {
-      return await createTicket({ number, qrCode, ...fields });
+      return await createTicket({ number, code, qrCode, ...fields });
     } catch (err: any) {
       if (err?.code !== DUPLICATE_KEY) throw err;
     }
   }
-  throw new Error("Could not allocate a unique ticket number");
+  throw new Error("Could not allocate a unique ticket code");
 }

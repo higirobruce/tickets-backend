@@ -1,4 +1,5 @@
 import { webUrl } from "./tickets";
+import { ticketKey, ticketRef } from "./ticketCodes";
 import { formatDateTime } from "./format";
 
 /** Ticket emails go out only when SMTP is configured; otherwise delivery is SMS only. */
@@ -50,7 +51,8 @@ export async function sendPasswordResetEmail(to: string, link: string) {
 /** Sends one ticket with its QR code inline. Resolves false when email is not configured or the send fails. */
 export async function sendTicketEmail(to: string, ticket: any, event: any | null) {
   if (!emailConfigured() || !to) return false;
-  const link = `${webUrl()}/tickets/${ticket._id}?showOnly=1`;
+  const link = `${webUrl()}/tickets/${ticketKey(ticket)}?showOnly=1`;
+  const ref = ticketRef(ticket);
   const when = event?.date ? formatDateTime(event.date) : "";
   const title = event?.title || "Your ticket";
   const qr = typeof ticket.qrCode === "string" && ticket.qrCode.startsWith("data:image/png;base64,")
@@ -60,7 +62,7 @@ export async function sendTicketEmail(to: string, ticket: any, event: any | null
     <div style="font-family:Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;color:#2d0a3f">
       <h1 style="font-size:22px;margin:0 0 8px">${escape(title)}</h1>
       <p style="margin:0 0 16px;color:#4a4a6a">${escape(when)}${event?.location ? ` · ${escape(event.location)}` : ""}</p>
-      <p style="margin:0 0 16px">Ticket number <strong style="font-size:20px">${escape(ticket.number)}</strong>
+      <p style="margin:0 0 16px">Ticket code <strong style="font-size:20px">${escape(ref)}</strong>
          · ${escape(ticket.ticketPackage?.title || "")}</p>
       ${qr ? `<p><img src="cid:ticket-qr" width="200" height="200" alt="Ticket QR code"></p>` : ""}
       <p><a href="${link}" style="background:#7b1fa2;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;display:inline-block">Open your ticket</a></p>
@@ -71,10 +73,10 @@ export async function sendTicketEmail(to: string, ticket: any, event: any | null
     await mailer.sendMail({
       from: process.env.EMAIL_FROM,
       to,
-      subject: `Your ticket ${ticket.number} for ${title}`,
-      text: `${title}\n${when}\nTicket number ${ticket.number} (${ticket.ticketPackage?.title || ""})\n${link}`,
+      subject: `Your ticket ${ref} for ${title}`,
+      text: `${title}\n${when}\nTicket code ${ref} (${ticket.ticketPackage?.title || ""})\n${link}`,
       html,
-      attachments: qr ? [{ filename: `ticket-${ticket.number}.png`, content: qr, cid: "ticket-qr" }] : [],
+      attachments: qr ? [{ filename: `ticket-${ref}.png`, content: qr, cid: "ticket-qr" }] : [],
     });
     return true;
   } catch (err) {

@@ -2,24 +2,42 @@ import { Router, Request, Response } from "express";
 import mongoose from "mongoose";
 import { ticketModel } from "../models/tickets";
 import { Statuses } from "../models/events";
-import {
-  getAllTickets,
-  getTicketById,
-  getTicketByNumber,
-} from "../controllers/controllerTickets";
-import { ensureUserAuthorized, requireRole } from "../middleware/auth";
-import { issueTickets, webUrl } from "../services/tickets";
+import { findTicket, getAllTickets, getTicketById } from "../controllers/controllerTickets";
+import { ensureUserAuthorized, AuthUser } from "../middleware/auth";
+import { gateTicketMisses, publicTicketMisses } from "../middleware/ticketLimits";
+import { webUrl } from "../services/tickets";
 import { seesEveryEvent, ticketScope } from "../services/access";
 import { eventModel } from "../models/events";
 import { publicEvent } from "../services/events";
 import { paidAmount, paidCurrency } from "../services/reporting";
 import { formatDateTime } from "../services/format";
+import { isObjectId } from "../services/slugs";
+import { ticketKey, ticketQuery } from "../services/ticketCodes";
 
 let router = Router();
 
 function ticketPage(ticket: any, showOnly: boolean) {
-  const base = `${webUrl()}/tickets/${ticket._id}`;
+  const base = `${webUrl()}/tickets/${ticketKey(ticket)}`;
   return showOnly ? `${base}?showOnly=1` : base;
+}
+
+/** What anyone holding a ticket's code may see: nothing about the buyer or the payment. */
+function publicTicket(ticket: any) {
+  const { title, price, currency } = ticket.ticketPackage || {};
+  return {
+    ...(ticket.code ? { code: ticket.code } : { number: ticket.number }),
+    qrCode: ticket.qrCode,
+    status: ticket.status,
+    ticketPackage: { title, price, currency },
+    event: ticket.event,
+    updatedAt: ticket.updatedAt,
+  };
+}
+
+/** Admins and platform staff handle every ticket; organisers and their staff only their own events'. */
+async function mayHandle(user: AuthUser, ticket: any) {
+  if (seesEveryEvent(user)) return true;
+  return Boolean(await ticketScope(user, ticket.event ? String(ticket.event) : "none"));
 }
 
 function sendError(res: Response, err: unknown, status = 500) {
@@ -37,80 +55,52 @@ router.get("/", ensureUserAuthorized, async (req, res) => {
   }
 });
 
-router.get("/show/:number", async (req, res) => {
-  const ticket = await getTicketByNumber(Number(req.params.number));
-  if (ticket) res.redirect(ticketPage(ticket, true));
+/** The SMS link and the QR code land here and move on to the website's ticket page. */
+const openOnWebsite = (showOnly: (req: Request) => boolean) => async (req: Request, res: Response) => {
+  const ticket = await findTicket(String(req.params.key));
+  if (ticket) res.redirect(ticketPage(ticket, showOnly(req)));
   else res.status(404).send({ errorMessage: "Ticket not found" });
-});
-
-router.get("/validate/:number", async (req, res) => {
-  const ticket = await getTicketByNumber(Number(req.params.number));
-  if (ticket) res.redirect(ticketPage(ticket, Boolean(req.query.showOnly)));
-  else res.status(404).send({ errorMessage: "Ticket not found" });
-});
-
-router.get("/byNumber/:number", async (req, res) => {
-  const ticket = await getTicketByNumber(Number(req.params.number));
-  if (ticket) res.send(ticket);
-  else res.status(404).send({ errorMessage: "Ticket not found" });
-});
-
-const sell = async (req: Request, res: Response) => {
-  const number = parseInt(String(req.params.number));
-  const momoRef = req.query.momoRef ?? req.body?.momoRef;
-  const ticket = await ticketModel.findOneAndUpdate(
-    { number, status: Statuses.pending },
-    { $set: { status: Statuses.sold, momoRef } },
-    { new: true }
-  );
-  if (ticket) res.send(ticket);
-  else res.status(404).send({ errorMessage: "Ticket not found or already sold" });
 };
-router.get("/sell/:number", ensureUserAuthorized, sell);
-router.post("/sell/:number", ensureUserAuthorized, sell);
+router.get("/show/:key", publicTicketMisses, openOnWebsite(() => true));
+router.get("/validate/:key", publicTicketMisses, openOnWebsite((req) => Boolean(req.query.showOnly)));
 
 const consume = async (req: Request, res: Response) => {
-  const number = parseInt(String(req.params.number));
-  if (!seesEveryEvent(req.user!)) {
-    const existing = await ticketModel.findOne({ number }).select("event");
-    if (!existing) return res.status(404).send({ errorMessage: "Ticket not found" });
-    const scope = await ticketScope(req.user!, existing.event ? String(existing.event) : "none");
-    if (!scope) return res.status(403).send({ errorMessage: "This ticket is not for one of your events" });
+  const existing = await findTicket(String(req.params.key));
+  if (!existing) return res.status(404).send({ errorMessage: "Ticket not found" });
+  if (!(await mayHandle(req.user!, existing))) {
+    return res.status(403).send({ errorMessage: "This ticket is not for one of your events" });
   }
   const ticket = await ticketModel.findOneAndUpdate(
-    { number, status: { $in: [Statuses.pending, Statuses.sold] } },
+    { _id: existing._id, status: { $in: [Statuses.pending, Statuses.sold] } },
     { $set: { status: Statuses.consumed, consumedBy: req.user!._id } },
     { new: true }
   );
   if (ticket) res.send(ticket);
-  else res.status(404).send({ errorMessage: "Ticket not found or already consumed" });
+  else res.status(409).send({ errorMessage: "Ticket already admitted" });
 };
-router.get("/consume/:number", ensureUserAuthorized, consume);
-router.post("/consume/:number", ensureUserAuthorized, consume);
+router.get("/consume/:key", ensureUserAuthorized, gateTicketMisses, consume);
+router.post("/consume/:key", ensureUserAuthorized, gateTicketMisses, consume);
 
-/** Accepts a bare ticket number or the full link encoded in the QR code. */
-function ticketNumberFromCode(code: string) {
-  const text = decodeURIComponent(code);
-  const fromUrl = text.match(/\/tickets\/(?:validate|show|byNumber)\/(\d+)/);
-  const digits = fromUrl ? fromUrl[1] : text.trim();
-  return /^\d+$/.test(digits) ? Number(digits) : null;
+/** Accepts what the gate types, or the full link encoded in the QR code. */
+function keyFromScan(text: string) {
+  const link = text.match(/\/tickets\/(?:(?:validate|show|byNumber)\/)?([^/?#]+)/);
+  return link ? link[1] : text.trim();
 }
 
 /** Gate scanning. GET looks a ticket up; POST admits it. Both answer with the ticket and its event. */
 const scan = (admit: boolean) => async (req: Request, res: Response) => {
-  const number = ticketNumberFromCode(String(req.params.code));
-  if (number === null) return res.status(400).send({ errorMessage: "That code is not a ticket" });
-  const existing = await ticketModel.findOne({ number });
+  const key = keyFromScan(String(req.params.code));
+  if (!ticketQuery(key)) return res.status(400).send({ errorMessage: "That code is not a ticket" });
+  const existing = await findTicket(key);
   if (!existing) return res.status(404).send({ errorMessage: "Ticket not found" });
-  if (!seesEveryEvent(req.user!)) {
-    const scope = await ticketScope(req.user!, existing.event ? String(existing.event) : "none");
-    if (!scope) return res.status(403).send({ errorMessage: "This ticket is not for one of your events" });
+  if (!(await mayHandle(req.user!, existing))) {
+    return res.status(403).send({ errorMessage: "This ticket is not for one of your events" });
   }
   const event = existing.event ? publicEvent(await eventModel.findById(existing.event)) : null;
   if (!admit) return res.send({ ticket: existing, event, admitted: false });
 
   const ticket = await ticketModel.findOneAndUpdate(
-    { number, status: { $in: [Statuses.pending, Statuses.sold] } },
+    { _id: existing._id, status: { $in: [Statuses.pending, Statuses.sold] } },
     { $set: { status: Statuses.consumed, consumedBy: req.user!._id } },
     { new: true }
   );
@@ -124,8 +114,8 @@ const scan = (admit: boolean) => async (req: Request, res: Response) => {
   }
   res.send({ ticket, event, admitted: true });
 };
-router.get("/scan/:code", ensureUserAuthorized, scan(false));
-router.post("/scan/:code", ensureUserAuthorized, scan(true));
+router.get("/scan/:code", ensureUserAuthorized, gateTicketMisses, scan(false));
+router.post("/scan/:code", ensureUserAuthorized, gateTicketMisses, scan(true));
 
 router.get("/summary", ensureUserAuthorized, async (req, res) => {
   try {
@@ -139,57 +129,27 @@ router.get("/summary", ensureUserAuthorized, async (req, res) => {
   }
 });
 
-router.get("/:id", async (req, res) => {
-  try {
-    const ticket = await getTicketById(String(req.params.id));
-    if (ticket) res.send(ticket);
+/** A code (or an older number) opens the public view. A database id is for logged-in managers only. */
+router.get(
+  "/:key",
+  publicTicketMisses,
+  async (req, res, next) => {
+    const key = String(req.params.key);
+    if (isObjectId(key)) return next();
+    const ticket = await findTicket(key);
+    if (ticket) res.send(publicTicket(ticket));
     else res.status(404).send({ errorMessage: "Ticket not found" });
-  } catch (err) {
-    sendError(res, err, 400);
+  },
+  ensureUserAuthorized,
+  async (req: Request, res: Response) => {
+    const ticket = await getTicketById(String(req.params.key));
+    if (!ticket) return res.status(404).send({ errorMessage: "Ticket not found" });
+    if (!(await mayHandle(req.user!, ticket))) {
+      return res.status(403).send({ errorMessage: "This ticket is not for one of your events" });
+    }
+    res.send(ticket);
   }
-});
-
-router.post("/", ensureUserAuthorized, requireRole("admin", "staff"), async (req, res) => {
-  try {
-    const { ticketPackage, event, phone } = req.body;
-    const [ticket] = await issueTickets({ quantity: 1, ticketPackage, event, phone });
-    res.status(201).send(ticket);
-  } catch (err) {
-    sendError(res, err);
-  }
-});
-
-router.post("/batch/:quantity", ensureUserAuthorized, requireRole("admin", "staff"), async (req, res) => {
-  try {
-    const { ticketPackage, event, phone, momoPayload } = req.body;
-    const tickets = await issueTickets({
-      quantity: parseInt(String(req.params.quantity)),
-      ticketPackage,
-      event,
-      phone,
-      momoPayload,
-    });
-    res.status(201).send(tickets);
-  } catch (err) {
-    sendError(res, err);
-  }
-});
-
-router.post("/fromPayload", ensureUserAuthorized, requireRole("admin", "staff"), async (req, res) => {
-  try {
-    const { ticketPackage, momoPayload, quantity, event } = req.body;
-    const tickets = await issueTickets({
-      quantity: parseInt(quantity) || 1,
-      ticketPackage,
-      event,
-      momoPayload,
-      momoRef: momoPayload?.referenceId,
-    });
-    res.status(201).send(tickets);
-  } catch (err) {
-    sendError(res, err);
-  }
-});
+);
 
 export default router;
 

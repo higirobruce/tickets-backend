@@ -5,11 +5,14 @@ export { Currencies, Statuses, packageSchema };
 
 export const ticketSchema = new mongoose.Schema(
   {
+    /** Counts up. Names only the tickets sold before `code`; never accepted for the others. */
     number: {
       type: Number,
       unique: true,
       required: true,
     },
+    /** Random, so it cannot be guessed: what the buyer holds and the gate checks. */
+    code: { type: String, unique: true, sparse: true },
     qrCode: {
       type: String,
       required: true,

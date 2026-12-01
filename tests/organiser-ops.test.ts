@@ -3,6 +3,7 @@ import sendMessage from "../services/sms";
 import { sendTicketEmail } from "../services/email";
 import { api, registerOrganiser, registerAndLogin, eventBody } from "./helpers";
 import { ticketModel } from "../models/tickets";
+import { resetProviders } from "../services/providers/registry";
 
 vi.mock("../services/sms", () => ({ default: vi.fn() }));
 vi.mock("../services/email", () => ({ sendTicketEmail: vi.fn(async () => true), emailConfigured: () => true }));
@@ -61,7 +62,7 @@ describe("attendee export", () => {
     expect(res.headers["content-type"]).toMatch(/text\/csv/);
     expect(res.headers["content-disposition"]).toMatch(/attachment/);
     const lines = res.text.trim().split("\n");
-    expect(lines[0]).toBe("number,package,status,phone,buyer,email,amount,currency,purchased_at,checked_in_at");
+    expect(lines[0]).toBe("ticket,package,status,phone,buyer,email,amount,currency,purchased_at,checked_in_at");
     expect(lines).toHaveLength(3);
     expect(lines[1]).toContain("1,VIP,consumed,+250788000001,Aline,aline@example.com,20000");
   });
@@ -112,14 +113,14 @@ describe("email delivery", () => {
     const { event } = await organiserWithEvent();
     process.env.PAYMENTS_MODE = "mock";
     try {
-      const pay = await api().post("/momo/requestToPay").send({
-        amount: "5000", currency: "RWF", payer: { partyIdType: "MSISDN", partyId: "250788123456" },
-        eventId: String(event._id), ticketPackage: event.packages[0], quantity: 1,
+      resetProviders();
+      await api().post("/payments/start").send({
+        provider: "mock", eventId: String(event._id), packageId: event.packages[0]._id, quantity: 1, phone: "79123456",
         buyer: { name: "Aline", email: "aline@example.com" },
       });
-      await api().get(`/momo/statusOfRequest/${pay.body.refId}`);
     } finally {
       delete process.env.PAYMENTS_MODE;
+      resetProviders();
     }
     expect(emailMock).toHaveBeenCalledTimes(1);
     const [to, ticket, ev] = emailMock.mock.calls[0];
