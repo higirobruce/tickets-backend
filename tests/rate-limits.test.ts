@@ -44,6 +44,16 @@ describe("rate limits", () => {
     expect((await api().get("/payments/providers").set(ip)).status).toBe(200);
   });
 
+  it("limits uploads, but never the loading of posters", async () => {
+    const ip = via("203.0.113.4");
+    const loaded = await api().get("/uploads/posters/missing.jpg").set(ip);
+    expect(loaded.status).toBe(404);
+    for (let i = 0; i < 30; i++) {
+      expect((await api().post("/uploads/posters").set(ip)).status).toBe(401);
+    }
+    expect((await api().post("/uploads/posters").set(ip)).status).toBe(429);
+  });
+
   it("does not count provider callbacks against the limit for starting payments", async () => {
     const res = await api().post("/payments/momo/callback").set(via("203.0.113.3")).send({ externalId: "unknown" });
     expect(res.status).toBe(404);

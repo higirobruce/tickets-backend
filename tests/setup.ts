@@ -1,3 +1,6 @@
+import fs from "fs";
+import os from "os";
+import path from "path";
 import mongoose from "mongoose";
 import { beforeAll, afterAll, beforeEach, vi } from "vitest";
 
@@ -5,6 +8,9 @@ import { beforeAll, afterAll, beforeEach, vi } from "vitest";
 export const fetchMock = vi.fn();
 vi.stubGlobal("fetch", fetchMock);
 
+// Uploads made by tests go to a folder of their own, removed afterwards.
+const uploads = fs.mkdtempSync(path.join(os.tmpdir(), "tikeventz-uploads-"));
+process.env.UPLOAD_DIR = uploads;
 process.env.JWT_SECRET = "test-secret";
 process.env.TICKETS_WEB_URL = "http://web.test";
 process.env.TICKETS_BCKEND_URL = "http://api.test";
@@ -36,4 +42,5 @@ beforeEach(async () => {
 afterAll(async () => {
   await mongoose.connection.db!.dropDatabase();
   await mongoose.disconnect();
+  fs.rmSync(uploads, { recursive: true, force: true });
 });

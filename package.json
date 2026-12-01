@@ -20,14 +20,17 @@
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.0",
     "mongoose": "^9.11.2",
+    "multer": "^2.5.0",
     "nodemailer": "^10.1.0",
-    "qrcode": "^1.5.3"
+    "qrcode": "^1.5.3",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@types/cors": "^2.8.13",
     "@types/express": "^5.0.6",
     "@types/jsonwebtoken": "^9.0.2",
     "@types/lodash": "^4.14.192",
+    "@types/multer": "^2.3.0",
     "@types/node": "^22.20.7",
     "@types/nodemailer": "^8.0.2",
     "@types/qrcode": "^1.5.1",

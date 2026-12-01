@@ -10,6 +10,8 @@ import momoRoute from "./routes/routeMomo";
 import paymentsRoute from "./routes/routePayments";
 import ticketsRoute from "./routes/routeTickets";
 import adminRoute from "./routes/routeAdmin";
+import uploadsRoute from "./routes/routeUploads";
+import { uploadsDir } from "./services/uploads";
 
 const app: Express = express();
 
@@ -68,9 +70,23 @@ app.get("/health", (req: Request, res: Response) => {
   res.status(dbUp ? 200 : 503).send({ status: dbUp ? "ok" : "degraded", db: dbUp ? "up" : "down" });
 });
 
+// Posters are public pictures. Served before the limits, so showing them uses up nobody's allowance,
+// and marked so that browsers let the website, on another host name, display them.
+app.use(
+  "/uploads",
+  express.static(uploadsDir(), {
+    index: false,
+    maxAge: "365d",
+    immutable: true, // a new upload always gets a new name
+    setHeaders: (res) => res.setHeader("Cross-Origin-Resource-Policy", "cross-origin"),
+  })
+);
+
 // Credential and payment endpoints get tight limits; everything else a generous one.
 app.use(["/users/login", "/users/register", "/users"], limiter(20));
 app.use("/momo", limiter(60));
+// Anyone may sign up as an organiser, so uploading is limited. Only uploads count.
+app.use("/uploads", limiter(30, 15, (req) => req.method !== "POST"));
 // Lookup names a wallet holder, so it is limited hard against enumeration.
 app.use("/payments/lookup", limiter(10, 1));
 app.use(
@@ -88,6 +104,7 @@ app.use("/momo", momoRoute);
 app.use("/payments", paymentsRoute);
 app.use("/tickets", ticketsRoute);
 app.use("/admin", adminRoute);
+app.use("/uploads", uploadsRoute);
 
 app.use((req: Request, res: Response) => {
   res.status(404).send({ errorMessage: "Not found" });
