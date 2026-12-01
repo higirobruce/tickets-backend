@@ -9,6 +9,7 @@ import { checkPayment, releaseReservation } from "../services/payments";
 import { fail } from "./routePayments";
 import { isPaid, paidAmount, paidCurrency, revenueByCurrency, Revenue } from "../services/reporting";
 import { notifyActivated, statusOf } from "../services/accounts";
+import { contains, digitsOf, pageOf, searchText } from "../services/paging";
 
 let router = Router();
 router.use(ensureUserAuthorized, requireRole("admin"));
@@ -116,21 +117,36 @@ router.put("/users/:id/status", async (req, res) => {
   res.send({ ...publicUser(user), status: statusOf(user) });
 });
 
-/** Payment ledger for support. `select` is an allowlist so request/response payloads (which hold credentials) never leave the server. */
+/**
+ * Payment ledger for support, a page at a time, newest first. `select` is an allowlist so request/response
+ * payloads (which hold credentials) never leave the server. The search matches the reference, the
+ * transaction ID, the phone and the buyer's name.
+ */
 router.get("/payments", async (req, res, next) => {
   const { status, provider } = req.query;
-  const filter: Record<string, string> = {};
+  const filter: Record<string, any> = {};
   if (typeof status === "string" && status) filter.status = status;
   if (typeof provider === "string" && provider) filter.provider = provider;
-  const asked = Number(req.query.limit);
-  const limit = Number.isInteger(asked) && asked > 0 ? Math.min(asked, 200) : 50;
+  const text = searchText(req.query.q);
+  if (text) {
+    const digits = digitsOf(text);
+    filter.$or = [
+      { refId: contains(text) },
+      { transactionId: contains(text) },
+      { "buyer.name": contains(text) },
+      ...(digits ? [{ phone: contains(digits) }] : []),
+    ];
+  }
   try {
+    const total = await paymentModel.countDocuments(filter);
+    const { size, pages, page, skip } = pageOf(req.query, total);
     const payments = await paymentModel
       .find(filter)
       .select("refId provider providerRef transactionId status amount currency phone event quantity issueError releasedBy releasedAt createdAt updatedAt")
-      .sort({ createdAt: -1 })
-      .limit(limit);
-    res.send({ payments });
+      .sort({ createdAt: -1, _id: -1 })
+      .skip(skip)
+      .limit(size);
+    res.send({ payments, total, page, pages, size });
   } catch (err) {
     next(err);
   }

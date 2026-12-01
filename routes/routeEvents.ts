@@ -3,7 +3,7 @@ import { ensureUserAuthorized, requireRole } from "../middleware/auth";
 import { createEvent, findEvent, getAllEvents } from "../controllers/controllerEvents";
 import { eventModel } from "../models/events";
 import { canManageEvent, seesEveryEvent, workableEventIds } from "../services/access";
-import { eventDashboard } from "../services/dashboard";
+import { eventDashboard, eventTickets } from "../services/dashboard";
 import { mergePackages, publicEvent } from "../services/events";
 import { issueTickets, toInternational } from "../services/tickets";
 import { ticketRef } from "../services/ticketCodes";
@@ -104,6 +104,17 @@ router.post("/:id/complimentary", ensureUserAuthorized, async (req, res) => {
       note,
     });
     res.status(201).send(tickets);
+  } catch (err) {
+    res.status(500).send({ errorMessage: `${err}` });
+  }
+});
+
+/** The organiser's ticket list: a page at a time, with search and a status filter. */
+router.get("/:id/tickets", ensureUserAuthorized, async (req, res) => {
+  const event = await loadManagedEvent(req, res);
+  if (!event) return;
+  try {
+    res.send(await eventTickets(event._id, req.query));
   } catch (err) {
     res.status(500).send({ errorMessage: `${err}` });
   }

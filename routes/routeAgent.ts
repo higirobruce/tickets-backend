@@ -9,6 +9,7 @@ import { seesEveryEvent, workableEventIds } from "../services/access";
 import { approvePayment, rejectPayment, normaliseTransactionId } from "../services/merchant";
 import { normaliseQuantity, startPayment } from "../services/payments";
 import { ticketRef } from "../services/ticketCodes";
+import { contains, digitsOf, pageOf, searchText } from "../services/paging";
 import { fail } from "./routePayments";
 
 /** Merchant code payments, for agents (their assigned events) and admins (every event). */
@@ -58,18 +59,35 @@ async function describe(payments: any[]) {
   });
 }
 
-/** `view=waiting` is the queue, oldest first; `view=done` is what was decided, newest first. */
+/** `view=waiting` is the queue, oldest first; `view=done` is what was decided, newest first. A page at a time, with search. */
 router.get("/payments", async (req, res) => {
   const done = req.query.view === "done";
   const scope = seesEveryEvent(req.user!) ? {} : { event: { $in: await workableEventIds(req.user!) } };
   const status = done
     ? { $in: [PaymentStatuses.successful, PaymentStatuses.failed, PaymentStatuses.expired] }
     : { $in: [PaymentStatuses.pending, PaymentStatuses.issuing] };
+  const filter: any = { ...scope, provider: "merchant", status };
+  const text = searchText(req.query.q);
+  if (text) {
+    const digits = digitsOf(text);
+    const events = await eventModel.find({ title: contains(text) }).select("_id");
+    filter.$or = [
+      { transactionId: contains(text) },
+      { refId: contains(text) },
+      { "buyer.name": contains(text) },
+      { "ticketPackage.title": contains(text) },
+      { event: { $in: events.map((e) => e._id) } },
+      ...(digits ? [{ phone: contains(digits) }] : []),
+    ];
+  }
+  const total = await paymentModel.countDocuments(filter);
+  const { size, pages, page, skip } = pageOf(req.query, total);
   const payments = await paymentModel
-    .find({ ...scope, provider: "merchant", status })
-    .sort({ createdAt: done ? -1 : 1 })
-    .limit(200);
-  const body: any = { payments: await describe(payments) };
+    .find(filter)
+    .sort({ createdAt: done ? -1 : 1, _id: done ? -1 : 1 })
+    .skip(skip)
+    .limit(size);
+  const body: any = { payments: await describe(payments), total, page, pages, size };
 
   if (done) {
     // What each person confirmed, to set against the merchant records. An agent sees their own.
