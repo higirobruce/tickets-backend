@@ -63,7 +63,8 @@ describe("POST /payments/start", () => {
     expect(res.status).toBe(200); expect(res.body.status).toBe("SUCCESSFUL"); expect(res.body.tickets).toHaveLength(2);
     expect(JSON.parse(fetchMock.mock.calls[0][1].body).Amount).toBe(14000);
     const t: any = await ticketModel.findOne();
-    expect(t.payment).toMatchObject({ provider: "lumicash", amount: 14000, currency: "BIF", phone: "25768191919", ref: "LC1" });
+    // The 14,000 paid for two tickets is split between them, so revenue adds up to what was charged.
+    expect(t.payment).toMatchObject({ provider: "lumicash", amount: 7000, currency: "BIF", phone: "25768191919", ref: "LC1" });
   });
   it("a failed cashout answers 402 with the reason and frees the seats", async () => {
     Object.assign(process.env, LUMI_ENV); resetProviders();

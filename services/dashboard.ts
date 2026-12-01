@@ -52,7 +52,7 @@ export async function eventDashboard(eventId: any) {
     .find(match)
     .sort({ createdAt: -1 })
     .limit(10)
-    .select("number status ticketPackage.title payment momoPayload.amount momoPayload.payer.partyId createdAt updatedAt");
+    .select("number status complimentary ticketPackage.title payment momoPayload.amount momoPayload.payer.partyId createdAt updatedAt");
 
   const t = totals || { tickets: 0, paid: 0, consumed: 0 };
   return {

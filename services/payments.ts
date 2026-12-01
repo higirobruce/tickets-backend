@@ -180,6 +180,9 @@ export async function settlePayment(payment: any, result: StatusResult): Promise
   await retakeReleasedSeats(claimed);
 
   const phone = result.payerPhone ?? claimed.phone ?? undefined;
+  // Revenue is summed over tickets, so each one carries its share of the payment rather than the whole.
+  const paid = Number.isFinite(result.amount) ? result.amount : claimed.amount ?? undefined;
+  const share = paid === undefined || paid === null ? undefined : paid / claimed.quantity;
   try {
     // A crash mid-issue leaves some tickets behind; reuse them so a retry never issues twice.
     const existing = await ticketModel.find({ momoRef: refId }).sort({ number: 1 });
@@ -195,8 +198,8 @@ export async function settlePayment(payment: any, result: StatusResult): Promise
       payment: {
         provider: claimed.provider,
         ref: result.providerRef,
-        // Mongoose rejects NaN, which would leave a paid buyer without tickets.
-        amount: Number.isFinite(result.amount) ? result.amount : claimed.amount ?? undefined,
+        // Never NaN: Mongoose rejects it, which would leave a paid buyer without tickets.
+        amount: share,
         currency: result.currency ?? claimed.currency ?? undefined,
         phone,
       },
