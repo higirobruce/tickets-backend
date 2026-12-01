@@ -13,6 +13,7 @@ import { seesEveryEvent, ticketScope } from "../services/access";
 import { eventModel } from "../models/events";
 import { publicEvent } from "../services/events";
 import { paidAmount, paidCurrency } from "../services/reporting";
+import { formatDateTime } from "../services/format";
 
 let router = Router();
 
@@ -115,7 +116,7 @@ const scan = (admit: boolean) => async (req: Request, res: Response) => {
   );
   if (!ticket) {
     return res.status(409).send({
-      errorMessage: `Ticket already admitted at ${existing.updatedAt?.toISOString?.() || "an earlier scan"}`,
+      errorMessage: `Ticket already admitted at ${formatDateTime(existing.updatedAt) || "an earlier scan"}`,
       ticket: existing,
       event,
       admitted: false,
