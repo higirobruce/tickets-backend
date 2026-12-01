@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from "express";
 import jwt from "jsonwebtoken";
+import { databaseId, publicId } from "../services/publicIds";
 
 export type Role = "admin" | "organiser" | "staff";
 export const ROLES: Role[] = ["admin", "organiser", "staff"];
@@ -53,9 +54,10 @@ export function signToken(user: {
 }) {
   return jwt.sign(
     {
-      sub: String(user._id),
+      // Anyone holding a token can read it, so it carries stand-ins, not database ids.
+      sub: publicId(user._id),
       role: roleOf(user),
-      organiser: user.organiser ? String(user.organiser) : undefined,
+      organiser: user.organiser ? publicId(user.organiser) : undefined,
       email: user.email ?? undefined,
       firstName: user.firstName ?? undefined,
       lastName: user.lastName ?? undefined,
@@ -86,10 +88,12 @@ export function ensureUserAuthorized(
   }
   try {
     const payload = jwt.verify(token, jwtSecret()) as jwt.JwtPayload;
+    // Logins made before stand-ins carry the id itself; they work until they expire.
+    const idOf = (value: string) => databaseId(value) ?? value;
     req.user = {
-      _id: String(payload.sub),
+      _id: idOf(String(payload.sub)),
       role: roleOf({ role: typeof payload.role === "string" ? payload.role : null }),
-      organiser: typeof payload.organiser === "string" ? payload.organiser : undefined,
+      organiser: typeof payload.organiser === "string" ? idOf(payload.organiser) : undefined,
       email: payload.email,
       firstName: payload.firstName,
       lastName: payload.lastName,

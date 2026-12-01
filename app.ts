@@ -11,6 +11,7 @@ import ticketsRoute from "./routes/routeTickets";
 import adminRoute from "./routes/routeAdmin";
 import uploadsRoute from "./routes/routeUploads";
 import { uploadsDir } from "./services/uploads";
+import { acceptPublicIds, hideIds } from "./services/publicIds";
 
 const app: Express = express();
 
@@ -30,6 +31,10 @@ app.use(
 
 app.use(express.json({ limit: "5mb" }));
 app.use(express.urlencoded({ extended: true, limit: "5mb" }));
+
+// Database ids stay inside: responses carry stand-ins, and requests are translated back.
+app.set("json replacer", hideIds);
+app.use(acceptPublicIds);
 
 const isTest = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
 const limiter = (max: number, windowMinutes = 15, exempt?: (req: Request) => boolean) =>

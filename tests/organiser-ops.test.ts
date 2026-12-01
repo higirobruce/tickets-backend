@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import sendMessage from "../services/sms";
 import { sendTicketEmail } from "../services/email";
-import { api, registerOrganiser, registerAndLogin, eventBody } from "./helpers";
+import { api, registerOrganiser, registerAndLogin, eventBody, dbId } from "./helpers";
 import { ticketModel } from "../models/tickets";
 import { resetProviders } from "../services/providers/registry";
 
@@ -54,8 +54,8 @@ describe("attendee export", () => {
   it("returns a CSV of every ticket for the event", async () => {
     const { owner, event } = await organiserWithEvent();
     await ticketModel.create([
-      { number: 1, qrCode: "x", event: event._id, ticketPackage: { title: "VIP", price: 20000 }, momoPayload: { amount: "20000", payer: { partyId: "250788000001" } }, status: "consumed", buyer: { name: "Aline", email: "aline@example.com" } },
-      { number: 2, qrCode: "x", event: event._id, ticketPackage: { title: "Regular", price: 5000 }, momoPayload: { amount: "5000", payer: { partyId: "250788000002" } } },
+      { number: 1, qrCode: "x", event: dbId(event._id), ticketPackage: { title: "VIP", price: 20000 }, momoPayload: { amount: "20000", payer: { partyId: "250788000001" } }, status: "consumed", buyer: { name: "Aline", email: "aline@example.com" } },
+      { number: 2, qrCode: "x", event: dbId(event._id), ticketPackage: { title: "Regular", price: 5000 }, momoPayload: { amount: "5000", payer: { partyId: "250788000002" } } },
     ]);
     const res = await api().get(`/events/${event._id}/attendees.csv`).set(bearer(owner.token));
     expect(res.status).toBe(200);
@@ -72,10 +72,10 @@ describe("SMS broadcast", () => {
   it("sends one message per distinct ticket holder phone, prefixed with the event", async () => {
     const { owner, event } = await organiserWithEvent("o@example.com", { title: "Gospel Night" });
     await ticketModel.create([
-      { number: 1, qrCode: "x", event: event._id, momoPayload: { payer: { partyId: "250788000001" } } },
-      { number: 2, qrCode: "x", event: event._id, momoPayload: { payer: { partyId: "250788000001" } } },
-      { number: 3, qrCode: "x", event: event._id, momoPayload: { payer: { partyId: "250788000002" } } },
-      { number: 4, qrCode: "x", event: event._id },
+      { number: 1, qrCode: "x", event: dbId(event._id), momoPayload: { payer: { partyId: "250788000001" } } },
+      { number: 2, qrCode: "x", event: dbId(event._id), momoPayload: { payer: { partyId: "250788000001" } } },
+      { number: 3, qrCode: "x", event: dbId(event._id), momoPayload: { payer: { partyId: "250788000002" } } },
+      { number: 4, qrCode: "x", event: dbId(event._id) },
     ]);
     const res = await api().post(`/events/${event._id}/broadcast`).set(bearer(owner.token)).send({ message: "Doors open at 17:00. Come early!" });
     expect(res.status).toBe(200);

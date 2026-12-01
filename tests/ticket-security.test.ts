@@ -1,9 +1,11 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
+import mongoose from "mongoose";
 import sendMessage from "../services/sms";
 import { ticketModel } from "../models/tickets";
 import { issueTickets } from "../services/tickets";
 import { newTicketCode, ticketQuery, ticketRef } from "../services/ticketCodes";
-import { api, eventBody, registerOrganiser } from "./helpers";
+import { publicId } from "../services/publicIds";
+import { api, eventBody, registerOrganiser, dbId, fromApi } from "./helpers";
 
 vi.mock("../services/sms", () => ({ default: vi.fn() }));
 const smsMock = sendMessage as unknown as ReturnType<typeof vi.fn>;
@@ -17,8 +19,8 @@ async function sold() {
   const { body: event } = await api().post("/events").set(bearer(owner.token)).send(eventBody());
   const [ticket]: any[] = await issueTickets({
     quantity: 1,
-    event: event._id,
-    ticketPackage: event.packages[0],
+    event: dbId(event._id),
+    ticketPackage: fromApi(event.packages[0]),
     phone: "25779000111",
     buyer: { name: "Aline", email: "aline@example.com" },
     payment: { provider: "lumicash", ref: "LC1", amount: 5000, currency: "BIF", phone: "25779000111" },
@@ -60,7 +62,7 @@ describe("many buyers at once", () => {
     const owner = await registerOrganiser();
     const { body: event } = await api().post("/events").set(bearer(owner.token)).send(eventBody());
     const batches = await Promise.all(
-      Array.from({ length: 40 }, () => issueTickets({ quantity: 3, event: event._id, ticketPackage: event.packages[0] }))
+      Array.from({ length: 40 }, () => issueTickets({ quantity: 3, event: dbId(event._id), ticketPackage: fromApi(event.packages[0]) }))
     );
     const tickets: any[] = batches.flat();
     expect(tickets).toHaveLength(120);
@@ -94,14 +96,49 @@ describe("someone who does not hold a ticket", () => {
     expect(JSON.stringify(res.body)).not.toMatch(/Aline|aline@|79000111|LC1/);
   });
 
-  it("cannot open it by database id", async () => {
+  it("cannot open it by database id, signed in or not", async () => {
     const { owner, ticket } = await sold();
-    const stranger = await registerOrganiser("other@example.com", "Other");
-    expect((await api().get(`/tickets/${ticket._id}`)).status).toBe(401);
-    expect((await api().get(`/tickets/${ticket._id}`).set(bearer(stranger.token))).status).toBe(403);
-    const mine = await api().get(`/tickets/${ticket._id}`).set(bearer(owner.token));
-    expect(mine.status).toBe(200);
-    expect(mine.body.buyer.name).toBe("Aline");
+    for (const id of [String(ticket._id), publicId(ticket._id)]) {
+      expect((await api().get(`/tickets/${id}`)).status).toBe(404);
+      expect((await api().get(`/tickets/${id}`).set(bearer(owner.token))).status).toBe(404);
+    }
+  });
+
+  it("never receives a database id", async () => {
+    const { owner, event, ticket } = await sold();
+    const admin = await api().post("/users").send({ firstName: "Admin", email: "admin@example.com", password: "pw-123456" });
+    expect(admin.status).toBeLessThan(500);
+    const db = mongoose.connection.db!;
+    const ids: string[] = [];
+    for (const collection of await db.collections()) {
+      for (const doc of await collection.find().toArray()) {
+        JSON.stringify(doc, (_field, value) => (typeof value === "string" && /^[0-9a-f]{24}$/.test(value) ? (ids.push(value), value) : value));
+      }
+    }
+    expect(ids.length).toBeGreaterThan(4);
+    const asOwner = bearer(owner.token);
+    const key = publicId(ticket.event);
+    const responses = await Promise.all([
+      api().get("/events"),
+      api().get(`/events/${event.slug}`),
+      api().get("/events/mine").set(asOwner),
+      api().get(`/events/${key}/dashboard`).set(asOwner),
+      api().get(`/events/${key}/attendees.csv`).set(asOwner),
+      api().get("/tickets").set(asOwner),
+      api().get(`/tickets/${ticket.code}`),
+      api().get(`/tickets/scan/${ticket.code}`).set(asOwner),
+      api().get("/users/me").set(asOwner),
+      api().post("/users/login").send({ username: "owner@example.com", password: "pw-123456" }),
+      api().post(`/events/${key}/complimentary`).set(asOwner).send({ packageId: event.packages[0]._id, quantity: 1 }),
+      api().post(`/tickets/scan/${ticket.code}`).set(asOwner),
+    ]);
+    for (const res of responses) {
+      expect(res.status).toBeLessThan(300);
+      // A login token is readable by whoever holds it, so look inside it too.
+      const token = res.body?.token ? Buffer.from(res.body.token.split(".")[1], "base64url").toString() : "";
+      const text = `${res.text}${token}`;
+      expect(ids.filter((id) => text.includes(id))).toEqual([]);
+    }
   });
 
   it("cannot make a ticket for someone else's event, or use the removed routes", async () => {
@@ -111,7 +148,7 @@ describe("someone who does not hold a ticket", () => {
     const { body: staff } = await api().post("/users/login").send({ username: "fake@example.com", password: "pw-123456" });
     for (const token of [staff.token, attacker.token]) {
       for (const path of ["/tickets", "/tickets/batch/2", "/tickets/fromPayload", `/tickets/sell/${ticket.number}`, "/momo/requestToPay", "/momo/sendSMS", "/momo/getToken"]) {
-        const res = await api().post(path).set(bearer(token)).send({ event: event._id, ticketPackage: event.packages[0], partyId: "25779000333", ticketNumber: 1, eventTitle: "words" });
+        const res = await api().post(path).set(bearer(token)).send({ event: dbId(event._id), ticketPackage: fromApi(event.packages[0]), partyId: "25779000333", ticketNumber: 1, eventTitle: "words" });
         expect([path, res.status]).toEqual([path, 404]);
       }
     }

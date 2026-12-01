@@ -1,8 +1,15 @@
 import request from "supertest";
 import app from "../app";
 import { eventModel } from "../models/events";
+import { databaseId } from "../services/publicIds";
 
 export const api = () => request(app);
+
+/** The database id behind what the API sent, for reading or writing the database directly. */
+export const dbId = (value: any) => databaseId(value) ?? value;
+
+/** A whole response body with its database ids restored. */
+export const fromApi = (body: any): any => JSON.parse(JSON.stringify(body), (_field, value) => (typeof value === "string" ? dbId(value) : value));
 
 export async function registerAndLogin(
   email = "gate@example.com",

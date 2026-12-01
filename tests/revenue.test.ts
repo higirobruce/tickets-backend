@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { api, registerOrganiser, eventBody, registerAndLogin } from "./helpers";
+import { api, registerOrganiser, eventBody, registerAndLogin, dbId, fromApi } from "./helpers";
 import { ticketModel } from "../models/tickets";
 import { resetProviders } from "../services/providers/registry";
 vi.mock("../services/sms", () => ({ default: vi.fn() }));
@@ -8,9 +8,9 @@ async function eventWithMixedSales() {
   const owner = await registerOrganiser();
   const { body: event } = await api().post("/events").set("Authorization", `Bearer ${owner.token}`)
     .send(eventBody({ packages: [{ title: "Regular", price: 5000, currency: "RWF" }, { title: "VIP", price: 7000, currency: "BIF" }] }));
-  await ticketModel.create({ number: 10000001, qrCode: "x", event: event._id, ticketPackage: event.packages[0], momoPayload: { amount: "5000", payer: { partyId: "250788123456" } } });
-  await ticketModel.create({ number: 10000002, qrCode: "x", event: event._id, ticketPackage: event.packages[1], payment: { provider: "lumicash", amount: 7000, currency: "BIF", phone: "25768191919" } });
-  await ticketModel.create({ number: 10000003, qrCode: "x", event: event._id, ticketPackage: event.packages[1], payment: { provider: "lumicash", amount: 7000, currency: "BIF", phone: "25768191919" } });
+  await ticketModel.create({ number: 10000001, qrCode: "x", event: dbId(event._id), ticketPackage: fromApi(event.packages[0]), momoPayload: { amount: "5000", payer: { partyId: "250788123456" } } });
+  await ticketModel.create({ number: 10000002, qrCode: "x", event: dbId(event._id), ticketPackage: fromApi(event.packages[1]), payment: { provider: "lumicash", amount: 7000, currency: "BIF", phone: "25768191919" } });
+  await ticketModel.create({ number: 10000003, qrCode: "x", event: dbId(event._id), ticketPackage: fromApi(event.packages[1]), payment: { provider: "lumicash", amount: 7000, currency: "BIF", phone: "25768191919" } });
   return { owner, event };
 }
 

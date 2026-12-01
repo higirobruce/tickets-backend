@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import sendMessage from "../services/sms";
 import { sendPasswordResetEmail } from "../services/email";
-import { api, registerAndLogin, registerOrganiser, eventBody } from "./helpers";
+import { api, registerAndLogin, registerOrganiser, eventBody, dbId } from "./helpers";
 import { userModel } from "../models/users";
 import { ticketModel } from "../models/tickets";
 
@@ -75,10 +75,10 @@ describe("platform admin overview", () => {
     const { body: e2 } = await api().post("/events").set(bearer(a.token)).send(eventBody({ title: "A2" }));
     const { body: e3 } = await api().post("/events").set(bearer(b.token)).send(eventBody({ title: "B1" }));
     await ticketModel.create([
-      { number: 1, qrCode: "x", event: e1._id, ticketPackage: { title: "VIP", price: 20000 }, momoPayload: { amount: "20000" } },
-      { number: 2, qrCode: "x", event: e2._id, ticketPackage: { title: "Regular", price: 5000 }, momoPayload: { amount: "5000" }, status: "consumed" },
-      { number: 3, qrCode: "x", event: e3._id, ticketPackage: { title: "Regular", price: 5000 }, momoPayload: { amount: "5000" } },
-      { number: 4, qrCode: "x", event: e3._id, ticketPackage: { title: "Regular", price: 5000 }, complimentary: true },
+      { number: 1, qrCode: "x", event: dbId(e1._id), ticketPackage: { title: "VIP", price: 20000 }, momoPayload: { amount: "20000" } },
+      { number: 2, qrCode: "x", event: dbId(e2._id), ticketPackage: { title: "Regular", price: 5000 }, momoPayload: { amount: "5000" }, status: "consumed" },
+      { number: 3, qrCode: "x", event: dbId(e3._id), ticketPackage: { title: "Regular", price: 5000 }, momoPayload: { amount: "5000" } },
+      { number: 4, qrCode: "x", event: dbId(e3._id), ticketPackage: { title: "Regular", price: 5000 }, complimentary: true },
     ]);
 
     expect((await api().get("/admin/overview").set(bearer(a.token))).status).toBe(403);
@@ -104,7 +104,7 @@ describe("platform admin overview", () => {
     expect(res.body.role).toBe("admin");
     expect((await api().put(`/admin/users/${a.user._id}`).set(bearer(admin.token)).send({ role: "king" })).status).toBe(400);
     expect((await api().put(`/admin/users/${a.user._id}`).set(bearer(a.token)).send({ role: "organiser" })).status).toBe(403);
-    const fresh = await userModel.findById(a.user._id);
+    const fresh = await userModel.findById(dbId(a.user._id));
     expect(fresh!.role).toBe("admin");
   });
 });

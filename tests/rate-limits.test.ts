@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { api, registerOrganiser, seedEvent } from "./helpers";
+import { api, registerOrganiser, seedEvent, dbId } from "./helpers";
 import { ticketModel } from "../models/tickets";
 
 // Limits are skipped under test. Turn them on before the app is imported.
@@ -79,8 +79,8 @@ describe("rate limits", () => {
   it("limits wrong codes at the gate for each account, not the whole venue", async () => {
     const one = await registerOrganiser("one@example.com");
     const two = await registerOrganiser("two@example.com");
-    const event = await seedEvent({ owner: two.user._id });
-    await ticketModel.create({ number: 2, code: "M2222222", qrCode: "x", event: event._id });
+    const event = await seedEvent({ owner: dbId(two.user._id) });
+    await ticketModel.create({ number: 2, code: "M2222222", qrCode: "x", event: dbId(event._id) });
     const venue = via("203.0.113.7");
     const scan = (token: string, code: string) => api().post(`/tickets/scan/${code}`).set(venue).set({ Authorization: `Bearer ${token}` });
     for (let i = 0; i < 60; i++) expect((await scan(one.token, "ZZZZ0000")).status).toBe(404);

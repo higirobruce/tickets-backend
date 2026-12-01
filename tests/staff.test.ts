@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { api, registerAndLogin, registerOrganiser, eventBody } from "./helpers";
+import { api, registerAndLogin, registerOrganiser, eventBody, dbId } from "./helpers";
 import { ticketModel } from "../models/tickets";
 
 vi.mock("../services/sms", () => ({ default: vi.fn() }));
@@ -29,8 +29,8 @@ describe("organiser-managed gate staff", () => {
     const staff = login.body.token;
 
     await ticketModel.create([
-      { number: 1, qrCode: "x", event: event._id },
-      { number: 2, qrCode: "x", event: other.event._id },
+      { number: 1, qrCode: "x", event: dbId(event._id) },
+      { number: 2, qrCode: "x", event: dbId(other.event._id) },
     ]);
     expect((await api().post("/tickets/consume/2").set(bearer(staff))).status).toBe(403);
     const ok = await api().post("/tickets/consume/1").set(bearer(staff));
@@ -70,7 +70,7 @@ describe("organiser-managed gate staff", () => {
     const { event } = await organiserWithEvent();
     await api().post("/users").set(bearer(admin.token)).send({ firstName: "Door", email: "door@example.com", password: "pw-123456" });
     const login = await api().post("/users/login").send({ username: "door@example.com", password: "pw-123456" });
-    await ticketModel.create({ number: 5, qrCode: "x", event: event._id });
+    await ticketModel.create({ number: 5, qrCode: "x", event: dbId(event._id) });
     expect((await api().post("/tickets/consume/5").set(bearer(login.body.token))).status).toBe(200);
   });
 });
@@ -78,7 +78,7 @@ describe("organiser-managed gate staff", () => {
 describe("scanning", () => {
   it("a scan by number returns the ticket with its event and admits it in one call", async () => {
     const { owner, event } = await organiserWithEvent();
-    await ticketModel.create({ number: 7, qrCode: "x", event: event._id, ticketPackage: { title: "VIP", price: 1 } });
+    await ticketModel.create({ number: 7, qrCode: "x", event: dbId(event._id), ticketPackage: { title: "VIP", price: 1 } });
 
     const look = await api().get("/tickets/scan/7").set(bearer(owner.token));
     expect(look.status).toBe(200);
@@ -99,7 +99,7 @@ describe("scanning", () => {
 
   it("scanning accepts the full QR link as well as a bare number", async () => {
     const { owner, event } = await organiserWithEvent();
-    await ticketModel.create({ number: 8, qrCode: "x", event: event._id });
+    await ticketModel.create({ number: 8, qrCode: "x", event: dbId(event._id) });
     const res = await api().post("/tickets/scan/" + encodeURIComponent("http://api.test/tickets/validate/8")).set(bearer(owner.token));
     expect(res.status).toBe(200);
     expect(res.body.ticket.number).toBe(8);
@@ -108,7 +108,7 @@ describe("scanning", () => {
   it("an unknown ticket is a 404 and another organiser's ticket a 403", async () => {
     const { owner } = await organiserWithEvent();
     const other = await organiserWithEvent("other@example.com");
-    await ticketModel.create({ number: 9, qrCode: "x", event: other.event._id });
+    await ticketModel.create({ number: 9, qrCode: "x", event: dbId(other.event._id) });
     expect((await api().post("/tickets/scan/123").set(bearer(owner.token))).status).toBe(404);
     expect((await api().post("/tickets/scan/9").set(bearer(owner.token))).status).toBe(403);
   });

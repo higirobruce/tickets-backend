@@ -2,7 +2,7 @@ import { Router, Request, Response } from "express";
 import mongoose from "mongoose";
 import { ticketModel } from "../models/tickets";
 import { Statuses } from "../models/events";
-import { findTicket, getAllTickets, getTicketById } from "../controllers/controllerTickets";
+import { findTicket, getAllTickets } from "../controllers/controllerTickets";
 import { ensureUserAuthorized, AuthUser } from "../middleware/auth";
 import { gateTicketMisses, publicTicketMisses } from "../middleware/ticketLimits";
 import { webUrl } from "../services/tickets";
@@ -11,7 +11,6 @@ import { eventModel } from "../models/events";
 import { publicEvent } from "../services/events";
 import { paidAmount, paidCurrency } from "../services/reporting";
 import { formatDateTime } from "../services/format";
-import { isObjectId } from "../services/slugs";
 import { ticketKey, ticketQuery } from "../services/ticketCodes";
 
 let router = Router();
@@ -129,27 +128,12 @@ router.get("/summary", ensureUserAuthorized, async (req, res) => {
   }
 });
 
-/** A code (or an older number) opens the public view. A database id is for logged-in managers only. */
-router.get(
-  "/:key",
-  publicTicketMisses,
-  async (req, res, next) => {
-    const key = String(req.params.key);
-    if (isObjectId(key)) return next();
-    const ticket = await findTicket(key);
-    if (ticket) res.send(publicTicket(ticket));
-    else res.status(404).send({ errorMessage: "Ticket not found" });
-  },
-  ensureUserAuthorized,
-  async (req: Request, res: Response) => {
-    const ticket = await getTicketById(String(req.params.key));
-    if (!ticket) return res.status(404).send({ errorMessage: "Ticket not found" });
-    if (!(await mayHandle(req.user!, ticket))) {
-      return res.status(403).send({ errorMessage: "This ticket is not for one of your events" });
-    }
-    res.send(ticket);
-  }
-);
+/** A code (or an older ticket's number) opens the public view. */
+router.get("/:key", publicTicketMisses, async (req, res) => {
+  const ticket = await findTicket(String(req.params.key));
+  if (ticket) res.send(publicTicket(ticket));
+  else res.status(404).send({ errorMessage: "Ticket not found" });
+});
 
 export default router;
 

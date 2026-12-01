@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { api, registerAndLogin, registerOrganiser, eventBody } from "./helpers";
+import { api, registerAndLogin, registerOrganiser, eventBody, dbId } from "./helpers";
 import { ticketModel } from "../models/tickets";
 import { eventModel } from "../models/events";
 
@@ -98,11 +98,11 @@ describe("event ownership", () => {
 describe("event dashboard", () => {
   async function seedSales(eventId: any, otherEventId: any) {
     await ticketModel.create([
-      { number: 1, qrCode: "x", event: eventId, ticketPackage: { title: "VIP", price: 20000 }, momoPayload: { amount: "20000", payer: { partyId: "250788000001" } }, status: "consumed" },
-      { number: 2, qrCode: "x", event: eventId, ticketPackage: { title: "VIP", price: 20000 }, momoPayload: { amount: "20000", payer: { partyId: "250788000002" } } },
-      { number: 3, qrCode: "x", event: eventId, ticketPackage: { title: "Regular", price: 5000 }, momoPayload: { amount: "5000", payer: { partyId: "250788000003" } } },
-      { number: 4, qrCode: "x", event: eventId, ticketPackage: { title: "Regular", price: 5000 } }, // complimentary, no payment
-      { number: 5, qrCode: "x", event: otherEventId, ticketPackage: { title: "VIP", price: 20000 }, momoPayload: { amount: "20000" } },
+      { number: 1, qrCode: "x", event: dbId(eventId), ticketPackage: { title: "VIP", price: 20000 }, momoPayload: { amount: "20000", payer: { partyId: "250788000001" } }, status: "consumed" },
+      { number: 2, qrCode: "x", event: dbId(eventId), ticketPackage: { title: "VIP", price: 20000 }, momoPayload: { amount: "20000", payer: { partyId: "250788000002" } } },
+      { number: 3, qrCode: "x", event: dbId(eventId), ticketPackage: { title: "Regular", price: 5000 }, momoPayload: { amount: "5000", payer: { partyId: "250788000003" } } },
+      { number: 4, qrCode: "x", event: dbId(eventId), ticketPackage: { title: "Regular", price: 5000 } }, // complimentary, no payment
+      { number: 5, qrCode: "x", event: dbId(otherEventId), ticketPackage: { title: "VIP", price: 20000 }, momoPayload: { amount: "20000" } },
     ]);
   }
 
@@ -142,8 +142,8 @@ describe("organiser limits on ticket routes", () => {
     const { body: mine } = await api().post("/events").set(bearer(a.token)).send(eventBody());
     const { body: theirs } = await api().post("/events").set(bearer(b.token)).send(eventBody());
     await ticketModel.create([
-      { number: 1, qrCode: "x", event: mine._id, ticketPackage: { title: "VIP", price: 1 }, momoPayload: { amount: "1" } },
-      { number: 2, qrCode: "x", event: theirs._id, ticketPackage: { title: "VIP", price: 1 }, momoPayload: { amount: "1" } },
+      { number: 1, qrCode: "x", event: dbId(mine._id), ticketPackage: { title: "VIP", price: 1 }, momoPayload: { amount: "1" } },
+      { number: 2, qrCode: "x", event: dbId(theirs._id), ticketPackage: { title: "VIP", price: 1 }, momoPayload: { amount: "1" } },
       { number: 3, qrCode: "x", ticketPackage: { title: "VIP", price: 1 }, momoPayload: { amount: "1" } },
     ]);
     const list = await api().get("/tickets").set(bearer(a.token));
@@ -160,8 +160,8 @@ describe("organiser limits on ticket routes", () => {
     const { body: mine } = await api().post("/events").set(bearer(a.token)).send(eventBody());
     const { body: theirs } = await api().post("/events").set(bearer(b.token)).send(eventBody());
     await ticketModel.create([
-      { number: 1, qrCode: "x", event: mine._id },
-      { number: 2, qrCode: "x", event: theirs._id },
+      { number: 1, qrCode: "x", event: dbId(mine._id) },
+      { number: 2, qrCode: "x", event: dbId(theirs._id) },
     ]);
     expect((await api().post("/tickets/consume/2").set(bearer(a.token))).status).toBe(403);
     const ok = await api().post("/tickets/consume/1").set(bearer(a.token));

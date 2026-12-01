@@ -5,10 +5,6 @@ export async function getAllTickets(scope: any = {}) {
   return ticketModel.find(scope).sort({ createdAt: -1 });
 }
 
-export async function getTicketById(id: string) {
-  return ticketModel.findById(id);
-}
-
 /** A ticket by what someone typed, scanned or opened: its code, or an older ticket's number. */
 export async function findTicket(typed: string) {
   const query = ticketQuery(typed);

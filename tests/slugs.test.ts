@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { eventModel } from "../models/events";
 import { fillMissingSlugs, slugify } from "../services/slugs";
+import { publicId } from "../services/publicIds";
 import { api, eventBody, registerOrganiser, seedEvent } from "./helpers";
 
 const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
@@ -43,7 +44,7 @@ describe("event slugs", () => {
     for (const key of ["lake-night", "Lake-Night", String(event._id)]) {
       const res = await api().get(`/events/${key}`);
       expect(res.status).toBe(200);
-      expect(res.body._id).toBe(String(event._id));
+      expect(res.body._id).toBe(publicId(event._id));
     }
     expect((await api().get("/events/no-such-event")).status).toBe(404);
   });

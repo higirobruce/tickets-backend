@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { api, registerAndLogin, seedEvent, registerOrganiser } from "./helpers";
+import { api, registerAndLogin, seedEvent, registerOrganiser, dbId } from "./helpers";
 import { paymentModel } from "../models/payments";
 import { ticketModel } from "../models/tickets";
 import { eventModel } from "../models/events";
@@ -13,7 +13,7 @@ describe("admin payments", () => {
     Object.assign(process.env, LUMI_ENV); resetProviders();
     const { token } = await registerAndLogin();            // first account is admin
     const event = await seedEvent({ packages: [{ title: "VIP", price: 7000, currency: "BIF" }] });
-    await paymentModel.create({ refId: "stuck", provider: "lumicash", status: "PENDING", amount: 7000, currency: "BIF", phone: "25768191919", event: event._id, ticketPackage: event.packages[0], quantity: 1, momoPayload: { requestId: "stuck", createdDate: new Date().toISOString(), Password: "must-not-leak" } });
+    await paymentModel.create({ refId: "stuck", provider: "lumicash", status: "PENDING", amount: 7000, currency: "BIF", phone: "25768191919", event: dbId(event._id), ticketPackage: event.packages[0], quantity: 1, momoPayload: { requestId: "stuck", createdDate: new Date().toISOString(), Password: "must-not-leak" } });
     const list = await api().get("/admin/payments?status=PENDING&provider=lumicash").set("Authorization", `Bearer ${token}`);
     expect(list.status).toBe(200); expect(list.body.payments).toHaveLength(1);
     expect(JSON.stringify(list.body)).not.toContain("must-not-leak");
@@ -29,12 +29,12 @@ describe("admin payments", () => {
   it("release expires a pending payment, frees its seats and records who did it", async () => {
     const { token, user } = await registerAndLogin();
     const event = await seedEvent({ packages: [{ title: "VIP", price: 7000, currency: "BIF", capacity: 3, sold: 2 }] });
-    await paymentModel.create({ refId: "hung", provider: "lumicash", status: "PENDING", reserved: true, event: event._id, ticketPackage: event.packages[0], quantity: 2 });
+    await paymentModel.create({ refId: "hung", provider: "lumicash", status: "PENDING", reserved: true, event: dbId(event._id), ticketPackage: event.packages[0], quantity: 2 });
     const r = await api().post("/admin/payments/hung/release").set("Authorization", `Bearer ${token}`);
     expect(r.status).toBe(200); expect(r.body).toEqual({ refId: "hung", status: "EXPIRED" });
     const rec: any = await paymentModel.findOne({ refId: "hung" });
     expect(rec.status).toBe("EXPIRED"); expect(rec.reserved).toBe(false);
-    expect(String(rec.releasedBy)).toBe(String(user._id)); expect(rec.releasedAt).toBeInstanceOf(Date);
+    expect(String(rec.releasedBy)).toBe(String(dbId(user._id))); expect(rec.releasedAt).toBeInstanceOf(Date);
     expect((await eventModel.findById(event._id))!.packages[0].sold).toBe(0);
     const again = await api().post("/admin/payments/hung/release").set("Authorization", `Bearer ${token}`);
     expect(again.status).toBe(409); expect(again.body).toEqual({ errorMessage: "Only a pending payment can be released" });
