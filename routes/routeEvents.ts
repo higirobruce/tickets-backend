@@ -7,6 +7,7 @@ import { eventDashboard } from "../services/dashboard";
 import { mergePackages, publicEvent } from "../services/events";
 import { issueTickets, toInternational } from "../services/tickets";
 import { ticketRef } from "../services/ticketCodes";
+import { inactiveOwners, ownerIsActive } from "../services/accounts";
 import { reserveCapacity } from "../services/payments";
 import { ticketModel } from "../models/tickets";
 import sendMessage from "../services/sms";
@@ -31,20 +32,28 @@ async function loadManagedEvent(req: Request, res: Response) {
   return event;
 }
 
+/** Marks events whose organiser is not active, for the admin screens: the public no longer sees them. */
+const marked = (event: any, hidden: Set<string>) => {
+  const plain = publicEvent(event);
+  return hidden.has(String(event.owner)) ? { ...plain, offSale: true } : plain;
+};
+
 router.get("/", async (req, res) => {
-  res.send((await getAllEvents()).filter((e: any) => e.published !== false).map(publicEvent));
+  const hidden = await inactiveOwners();
+  res.send((await getAllEvents()).filter((e: any) => e.published !== false && !hidden.has(String(e.owner))).map(publicEvent));
 });
 
 /** Events the caller manages: their own for organisers, everything for admins. */
 router.get("/mine", ensureUserAuthorized, async (req, res) => {
   const filter = seesEveryEvent(req.user!) ? {} : { owner: req.user!._id };
-  res.send(await eventModel.find(filter).sort({ date: -1 }));
+  const [events, hidden] = await Promise.all([eventModel.find(filter).sort({ date: -1 }), inactiveOwners()]);
+  res.send(events.map((event) => marked(event, hidden)));
 });
 
 router.get("/:id", async (req, res) => {
   try {
     const event = await findEvent(String(req.params.id));
-    if (event && event.published !== false) res.send(publicEvent(event));
+    if (event && event.published !== false && (await ownerIsActive(event.owner))) res.send(publicEvent(event));
     else res.status(404).send({ errorMessage: "Event not found" });
   } catch (err) {
     res.status(400).send({ errorMessage: `${err}` });
@@ -55,7 +64,7 @@ router.get("/:id/dashboard", ensureUserAuthorized, async (req, res) => {
   const event = await loadManagedEvent(req, res);
   if (!event) return;
   try {
-    res.send({ event: publicEvent(event), ...(await eventDashboard(event._id)) });
+    res.send({ event: marked(event, await inactiveOwners()), ...(await eventDashboard(event._id)) });
   } catch (err) {
     res.status(500).send({ errorMessage: `${err}` });
   }

@@ -1,6 +1,6 @@
 import { Router } from "express";
 import mongoose from "mongoose";
-import { ensureUserAuthorized, publicUser, requireRole, ROLES } from "../middleware/auth";
+import { ensureUserAuthorized, publicUser, requireRole, roleOf, ROLES } from "../middleware/auth";
 import { userModel } from "../models/users";
 import { eventModel } from "../models/events";
 import { ticketModel } from "../models/tickets";
@@ -8,6 +8,7 @@ import { paymentModel, PaymentStatuses } from "../models/payments";
 import { checkPayment, releaseReservation } from "../services/payments";
 import { fail } from "./routePayments";
 import { isPaid, paidAmount, paidCurrency, revenueByCurrency, Revenue } from "../services/reporting";
+import { notifyActivated, statusOf } from "../services/accounts";
 
 let router = Router();
 router.use(ensureUserAuthorized, requireRole("admin"));
@@ -43,7 +44,7 @@ router.get("/overview", async (req, res) => {
         },
       },
     ]),
-    eventModel.find().sort({ createdAt: -1 }).limit(10).populate("owner", "organisation email firstName lastName"),
+    eventModel.find().sort({ createdAt: -1 }).limit(10).populate("owner", "organisation email firstName lastName status"),
   ]);
 
   const statsByEvent = new Map<string, any[]>();
@@ -52,12 +53,13 @@ router.get("/overview", async (req, res) => {
     statsByEvent.set(key, [...(statsByEvent.get(key) || []), p]);
   }
 
-  const events = await eventModel.find().select("owner");
-  const byOwner = new Map<string, { events: number; tickets: number; revenue: Revenue }>();
+  const events = await eventModel.find().select("owner date published");
+  const byOwner = new Map<string, { events: number; upcoming: number; tickets: number; revenue: Revenue }>();
   for (const e of events as any[]) {
     const key = String(e.owner || "");
-    const row = byOwner.get(key) || { events: 0, tickets: 0, revenue: [] };
+    const row = byOwner.get(key) || { events: 0, upcoming: 0, tickets: 0, revenue: [] };
     row.events += 1;
+    if (e.published !== false && e.date > new Date()) row.upcoming += 1;
     for (const stats of statsByEvent.get(String(e._id)) || []) {
       row.tickets += stats.tickets;
       // Unpaid tickets still form a currency group; they add no revenue line.
@@ -68,12 +70,18 @@ router.get("/overview", async (req, res) => {
   for (const row of byOwner.values()) row.revenue.sort((a, b) => b.amount - a.amount);
 
   const t = ticketTotals || { tickets: 0, paid: 0, consumed: 0 };
+  const rows = organisers.map((o: any) => ({
+    ...publicUser(o),
+    status: statusOf(o),
+    ...(byOwner.get(String(o._id)) || { events: 0, upcoming: 0, tickets: 0, revenue: [] }),
+  }));
+  // Accounts waiting for approval come first; otherwise newest first, as found.
+  rows.sort((a: any, b: any) => Number(b.status === "pending") - Number(a.status === "pending"));
+  const pending = rows.filter((row: any) => row.status === "pending").length;
+
   res.send({
-    totals: { organisers: organisers.length, events: eventsCount, tickets: t.tickets, paid: t.paid, revenue, consumed: t.consumed },
-    organisers: organisers.map((o: any) => ({
-      ...publicUser(o),
-      ...(byOwner.get(String(o._id)) || { events: 0, tickets: 0, revenue: [] }),
-    })),
+    totals: { organisers: organisers.length, pending, events: eventsCount, tickets: t.tickets, paid: t.paid, revenue, consumed: t.consumed },
+    organisers: rows,
     recentEvents,
   });
 });
@@ -86,6 +94,26 @@ router.put("/users/:id", async (req, res) => {
   const user = await userModel.findByIdAndUpdate(id, { $set: { role } }, { new: true });
   if (!user) return res.status(404).send({ errorMessage: "User not found" });
   res.send(publicUser(user));
+});
+
+/** Activates, deactivates or reactivates an account. Admin accounts cannot be deactivated, so nobody is locked out. */
+router.put("/users/:id/status", async (req, res) => {
+  const id = String(req.params.id);
+  const status = req.body?.status;
+  if (!mongoose.Types.ObjectId.isValid(id)) return res.status(404).send({ errorMessage: "User not found" });
+  if (status !== "active" && status !== "deactivated") return res.status(400).send({ errorMessage: "Status must be active or deactivated" });
+  const user = await userModel.findById(id);
+  if (!user) return res.status(404).send({ errorMessage: "User not found" });
+  if (status === "deactivated" && roleOf(user) === "admin") {
+    return res.status(400).send({ errorMessage: "Admin accounts cannot be deactivated" });
+  }
+  if (statusOf(user) !== status) {
+    user.status = status;
+    user.statusHistory.push({ status, by: new mongoose.Types.ObjectId(req.user!._id), at: new Date() });
+    await user.save();
+    if (status === "active") notifyActivated(user);
+  }
+  res.send({ ...publicUser(user), status: statusOf(user) });
 });
 
 /** Payment ledger for support. `select` is an allowlist so request/response payloads (which hold credentials) never leave the server. */

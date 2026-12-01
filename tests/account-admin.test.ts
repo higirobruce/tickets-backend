@@ -49,6 +49,7 @@ describe("password reset", () => {
     const code = smsMock.mock.calls[0][1].match(/\d{6}/)![0];
     const ok = await api().post("/users/reset").send({ email: "phone@example.com", code, password: "new-pass-123" });
     expect(ok.status).toBe(200);
+    await userModel.updateOne({ email: "phone@example.com" }, { $set: { status: "active" } });
     expect((await api().post("/users/login").send({ username: "phone@example.com", password: "new-pass-123" })).status).toBe(200);
   });
 
@@ -86,7 +87,7 @@ describe("platform admin overview", () => {
 
     const res = await api().get("/admin/overview").set(bearer(admin.token));
     expect(res.status).toBe(200);
-    expect(res.body.totals).toEqual({ organisers: 2, events: 3, tickets: 4, paid: 3, revenue: [{ currency: "BIF", amount: 30000, tickets: 3 }], consumed: 1 });
+    expect(res.body.totals).toEqual({ organisers: 2, pending: 0, events: 3, tickets: 4, paid: 3, revenue: [{ currency: "BIF", amount: 30000, tickets: 3 }], consumed: 1 });
     const alpha = res.body.organisers.find((o: any) => o.email === "a@example.com");
     expect(alpha.organisation).toBe("Alpha Events");
     expect(alpha.events).toBe(2);
@@ -103,7 +104,10 @@ describe("platform admin overview", () => {
     expect(res.status).toBe(200);
     expect(res.body.role).toBe("admin");
     expect((await api().put(`/admin/users/${a.user._id}`).set(bearer(admin.token)).send({ role: "king" })).status).toBe(400);
-    expect((await api().put(`/admin/users/${a.user._id}`).set(bearer(a.token)).send({ role: "organiser" })).status).toBe(403);
+    const b = await registerOrganiser("b@example.com");
+    expect((await api().put(`/admin/users/${a.user._id}`).set(bearer(b.token)).send({ role: "organiser" })).status).toBe(403);
+    // The new role applies to the login they already hold.
+    expect((await api().get("/admin/overview").set(bearer(a.token))).status).toBe(200);
     const fresh = await userModel.findById(dbId(a.user._id));
     expect(fresh!.role).toBe("admin");
   });

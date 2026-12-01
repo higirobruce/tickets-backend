@@ -48,6 +48,27 @@ export async function sendPasswordResetEmail(to: string, link: string) {
   }
 }
 
+/** Tells an organiser their account has been activated. Resolves false when email is not configured or the send fails. */
+export async function sendAccountActiveEmail(to: string, link: string) {
+  if (!emailConfigured() || !to) return false;
+  try {
+    const mailer = await transporter();
+    await mailer.sendMail({
+      from: process.env.EMAIL_FROM,
+      to,
+      subject: "Your TikEventz account is active",
+      text: `Your account has been activated. You can now log in.\n${link}`,
+      html: `<div style="font-family:Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;color:#2d0a3f">
+        <p>Your account has been activated. You can now log in.</p>
+        <p><a href="${link}" style="background:#7b1fa2;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;display:inline-block">Log in</a></p></div>`,
+    });
+    return true;
+  } catch (err) {
+    console.error(`Activation email to ${to} failed:`, err);
+    return false;
+  }
+}
+
 /** Sends one ticket with its QR code inline. Resolves false when email is not configured or the send fails. */
 export async function sendTicketEmail(to: string, ticket: any, event: any | null) {
   if (!emailConfigured() || !to) return false;

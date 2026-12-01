@@ -1,6 +1,9 @@
 import { NextFunction, Request, Response } from "express";
 import jwt from "jsonwebtoken";
+import mongoose from "mongoose";
 import { databaseId, publicId } from "../services/publicIds";
+import { userModel } from "../models/users";
+import { BLOCKED_MESSAGES, blockedReason } from "../services/accounts";
 
 export type Role = "admin" | "organiser" | "staff";
 export const ROLES: Role[] = ["admin", "organiser", "staff"];
@@ -72,11 +75,17 @@ export function publicUser(user: any) {
   const plain = typeof user?.toObject === "function" ? user.toObject() : { ...user };
   delete plain.password;
   delete plain.salt;
+  delete plain.reset;
+  delete plain.statusHistory;
   plain.role = roleOf(plain);
   return plain;
 }
 
-export function ensureUserAuthorized(
+/**
+ * Checks the login token, then reads the account itself, so deactivating, removing or changing an
+ * account takes effect on its next request rather than when the token expires.
+ */
+export async function ensureUserAuthorized(
   req: Request,
   res: Response,
   next: NextFunction
@@ -86,24 +95,31 @@ export function ensureUserAuthorized(
   if (scheme !== "Bearer" || !token) {
     return res.status(401).send({ errorMessage: "Unauthorized" });
   }
+  let payload: jwt.JwtPayload;
   try {
-    const payload = jwt.verify(token, jwtSecret()) as jwt.JwtPayload;
-    // Logins made before stand-ins carry the id itself; they work until they expire.
-    const idOf = (value: string) => databaseId(value) ?? value;
-    req.user = {
-      _id: idOf(String(payload.sub)),
-      role: roleOf({ role: typeof payload.role === "string" ? payload.role : null }),
-      organiser: typeof payload.organiser === "string" ? idOf(payload.organiser) : undefined,
-      email: payload.email,
-      firstName: payload.firstName,
-      lastName: payload.lastName,
-    };
-    next();
+    payload = jwt.verify(token, jwtSecret()) as jwt.JwtPayload;
   } catch (err) {
-    res
+    return res
       .status(401)
       .send({ errorMessage: "Please send a valid access token in the header" });
   }
+  // Logins made before stand-ins carry the id itself; they work until they expire.
+  const id = databaseId(payload.sub) ?? String(payload.sub);
+  const account: any = mongoose.isValidObjectId(id)
+    ? await userModel.findById(id).select("role status organiser email firstName lastName").lean()
+    : null;
+  if (!account) return res.status(401).send({ errorMessage: "Please log in again" });
+  const blocked = await blockedReason(account);
+  if (blocked) return res.status(401).send({ errorMessage: BLOCKED_MESSAGES[blocked], accountBlocked: true });
+  req.user = {
+    _id: id,
+    role: roleOf(account),
+    organiser: account.organiser ? String(account.organiser) : undefined,
+    email: account.email,
+    firstName: account.firstName,
+    lastName: account.lastName,
+  };
+  next();
 }
 
 /** Use after ensureUserAuthorized. */

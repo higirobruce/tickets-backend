@@ -12,6 +12,7 @@ import { publicEvent } from "../services/events";
 import { paidAmount, paidCurrency } from "../services/reporting";
 import { formatDateTime } from "../services/format";
 import { ticketKey, ticketQuery } from "../services/ticketCodes";
+import { ownerIsActive } from "../services/accounts";
 
 let router = Router();
 
@@ -20,15 +21,21 @@ function ticketPage(ticket: any, showOnly: boolean) {
   return showOnly ? `${base}?showOnly=1` : base;
 }
 
-/** What anyone holding a ticket's code may see: nothing about the buyer or the payment. */
-function publicTicket(ticket: any) {
+/**
+ * What anyone holding a ticket's code may see: nothing about the buyer or the payment. The event's name,
+ * date and place come along, so the ticket still reads properly when its event is no longer listed.
+ */
+async function publicTicket(ticket: any) {
   const { title, price, currency } = ticket.ticketPackage || {};
+  const event: any = ticket.event ? await eventModel.findById(ticket.event) : null;
+  const listed = event && event.published !== false && (await ownerIsActive(event.owner));
   return {
     ...(ticket.code ? { code: ticket.code } : { number: ticket.number }),
     qrCode: ticket.qrCode,
     status: ticket.status,
     ticketPackage: { title, price, currency },
     event: ticket.event,
+    about: event ? { title: event.title, date: event.date, location: event.location, slug: listed ? event.slug : undefined } : undefined,
     updatedAt: ticket.updatedAt,
   };
 }
@@ -131,7 +138,7 @@ router.get("/summary", ensureUserAuthorized, async (req, res) => {
 /** A code (or an older ticket's number) opens the public view. */
 router.get("/:key", publicTicketMisses, async (req, res) => {
   const ticket = await findTicket(String(req.params.key));
-  if (ticket) res.send(publicTicket(ticket));
+  if (ticket) res.send(await publicTicket(ticket));
   else res.status(404).send({ errorMessage: "Ticket not found" });
 });
 

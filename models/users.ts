@@ -28,7 +28,10 @@ export const userSchema = new mongoose.Schema(
     // none and are verified against the legacy shared salt.
     salt: String,
     profilePictureUrl: String,
+    /** "pending" | "active" | "deactivated"; none on older accounts, which are active. */
     status: String,
+    /** Who changed the status, and when. */
+    statusHistory: [{ _id: false, status: String, by: { type: mongoose.Types.ObjectId, ref: "users" }, at: Date }],
     // admin: platform operator. organiser: event owner. staff: gate.
     // Accounts created before roles existed have none and are treated as admin.
     role: { type: String, enum: ["admin", "organiser", "staff"] },

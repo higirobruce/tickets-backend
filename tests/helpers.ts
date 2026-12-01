@@ -1,6 +1,7 @@
 import request from "supertest";
 import app from "../app";
 import { eventModel } from "../models/events";
+import { userModel } from "../models/users";
 import { databaseId } from "../services/publicIds";
 
 export const api = () => request(app);
@@ -41,8 +42,9 @@ export async function seedEvent(overrides: any = {}) {
   });
 }
 
+/** Signs an organiser up, activates them as an admin would, and logs them in. */
 export async function registerOrganiser(email = "owner@example.com", organisation = "Kigali Live") {
-  const res = await api().post("/users/register").send({
+  const signup = await api().post("/users/register").send({
     firstName: "Olive",
     lastName: "Owner",
     email,
@@ -50,7 +52,10 @@ export async function registerOrganiser(email = "owner@example.com", organisatio
     organisation,
     phoneNumber: { countryCode: "250", phone: "788111222" },
   });
-  return { status: res.status, token: res.body.token as string, user: res.body.user, body: res.body };
+  if (signup.status !== 201) return { status: signup.status, token: undefined as any, user: undefined as any, body: signup.body };
+  await userModel.updateOne({ email: email.toLowerCase() }, { $set: { status: "active" } });
+  const res = await api().post("/users/login").send({ username: email, password: "pw-123456" });
+  return { status: signup.status, token: res.body.token as string, user: res.body.user, body: res.body };
 }
 
 export const eventBody = (overrides: any = {}) => ({

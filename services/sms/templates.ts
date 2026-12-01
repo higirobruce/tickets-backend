@@ -26,3 +26,10 @@ export function ticketText(lang: Language, p: TicketTextParams): string {
   // Kirundi has no template yet; Burundi buyers read French.
   return `Bienvenue à ${p.eventTitle ?? ""}. Votre billet ${p.ref} est ici ${p.link}. Vous avez acheté ${pkg}${price}`;
 }
+
+export function accountActiveText(lang: Language, link: string) {
+  // Burundi accounts read French; anyone else gets English.
+  return lang === "fr" || lang === "rn"
+    ? `Votre compte TikEventz est activé. Connectez-vous : ${link}`
+    : `Your TikEventz account is active. Log in: ${link}`;
+}

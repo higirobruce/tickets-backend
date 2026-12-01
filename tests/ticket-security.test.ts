@@ -91,7 +91,7 @@ describe("someone who does not hold a ticket", () => {
     const { ticket } = await sold();
     const res = await api().get(`/tickets/${ticket.code}`);
     expect(res.status).toBe(200);
-    expect(Object.keys(res.body).sort()).toEqual(["code", "event", "qrCode", "status", "ticketPackage", "updatedAt"]);
+    expect(Object.keys(res.body).sort()).toEqual(["about", "code", "event", "qrCode", "status", "ticketPackage", "updatedAt"]);
     expect(Object.keys(res.body.ticketPackage).sort()).toEqual(["currency", "price", "title"]);
     expect(JSON.stringify(res.body)).not.toMatch(/Aline|aline@|79000111|LC1/);
   });
