@@ -294,3 +294,66 @@ describe("the All events option", () => {
   });
 });
 
+describe("scanning for one chosen event", () => {
+  const scan = (token: string, code: string | number, event?: string, method: "get" | "post" = "post") =>
+    api()[method](`/tickets/scan/${code}${event ? `?event=${event}` : ""}`).set(bearer(token));
+
+  it("admits tickets of that event and refuses every other, naming the other when they work on it too", async () => {
+    const { one, events, add } = await world();
+    const gate = await add(one.token, "gate@example.com", { events: [events.a._id, events.b._id] });
+    const ok = await scan(gate.token, 1, events.a._id);
+    expect(ok.status).toBe(200);
+    expect(ok.body.admitted).toBe(true);
+    const wrong = await scan(gate.token, 2, events.a._id);
+    expect(wrong.status).toBe(403);
+    expect(wrong.body.errorMessage).toBe("This ticket is for B, not A");
+    expect((await ticketModel.findOne({ number: 2 }))!.status).toBe("pending");
+    expect((await scan(gate.token, 2, events.a._id, "get")).status).toBe(403);
+    expect((await scan(gate.token, 2, events.b._id)).body.admitted).toBe(true);
+  });
+
+  it("tells a scanner nothing about events they do not work on", async () => {
+    const { one, events, add } = await world();
+    const gate = await add(one.token, "gate@example.com", { events: [events.a._id] });
+    const stranger = await scan(gate.token, 3, events.a._id);
+    expect(stranger.status).toBe(403);
+    expect(stranger.body.errorMessage).toBe("This ticket is not for one of your events");
+    expect((await scan(gate.token, 1, events.c._id)).body.errorMessage).toBe("You are not assigned to this event");
+    for (const bad of ["nonsense", "5f0000000000000000000001", "%00"]) expect((await scan(gate.token, 1, bad)).status).toBe(403);
+    expect((await ticketModel.countDocuments({ status: "consumed" }))).toBe(0);
+  });
+
+  it("works as before when no event is given, and for the admin and organisers", async () => {
+    const { admin, one, events, add } = await world();
+    const gate = await add(one.token, "gate@example.com", { events: [events.a._id, events.b._id] });
+    expect((await scan(gate.token, 1)).body.admitted).toBe(true);
+    expect((await scan(admin.token, 3, events.c._id)).body.admitted).toBe(true);
+    expect((await scan(admin.token, 4, events.c._id)).body.errorMessage).toBe("This ticket is for D, not C");
+    expect((await scan(one.token, 2, events.b._id)).body.admitted).toBe(true);
+    expect((await scan(one.token, 1, events.b._id)).status).toBe(403);
+  });
+
+  it("counts what has been admitted, for those who work on the event", async () => {
+    const { one, two, events, add } = await world();
+    const gate = await add(one.token, "gate@example.com", { events: [events.a._id] });
+    await ticketModel.create([{ number: 11, qrCode: "x", event: dbId(events.a._id) }, { number: 12, qrCode: "x", event: dbId(events.a._id) }]);
+    const count = (token: string, event: string) => api().get(`/tickets/count?event=${event}`).set(bearer(token));
+    expect((await count(gate.token, events.a._id)).body).toEqual({ admitted: 0, total: 3 });
+    await scan(gate.token, 1, events.a._id);
+    await scan(gate.token, 12, events.a._id);
+    expect((await count(gate.token, events.a._id)).body).toEqual({ admitted: 2, total: 3 });
+    expect((await count(one.token, events.a._id)).status).toBe(200);
+    for (const res of [await count(gate.token, events.b._id), await count(two.token, events.a._id), await count(gate.token, "nonsense"), await api().get("/tickets/count").set(bearer(gate.token))]) {
+      expect(res.status).toBe(403);
+    }
+    expect((await api().get(`/tickets/count?event=${events.a._id}`)).status).toBe(401);
+  });
+
+  it("is not for agents", async () => {
+    const { admin, events, add } = await world();
+    const agent = await add(admin.token, "agent@example.com", { role: "agent", allEvents: true });
+    expect((await scan(agent.token, 1, events.a._id)).status).toBe(403);
+    expect((await api().get(`/tickets/count?event=${events.a._id}`).set(bearer(agent.token))).status).toBe(403);
+  });
+});
+

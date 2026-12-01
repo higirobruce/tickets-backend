@@ -40,6 +40,8 @@ async function publicTicket(ticket: any) {
   };
 }
 
+const NOT_ASSIGNED = "You are not assigned to this event";
+
 /** Selling agents have no business with the gate or with ticket lists. */
 const gateRoles = requireRole("admin", "organiser", "staff");
 
@@ -96,14 +98,24 @@ function keyFromScan(text: string) {
   return link ? link[1] : text.trim();
 }
 
-/** Gate scanning. GET looks a ticket up; POST admits it. Both answer with the ticket and its event. */
+/**
+ * Gate scanning. GET looks a ticket up; POST admits it. Both answer with the ticket and its event.
+ * With `?event=` the scanner says which event this gate is for, and a ticket for any other is refused.
+ */
 const scan = (admit: boolean) => async (req: Request, res: Response) => {
   const key = keyFromScan(String(req.params.code));
   if (!ticketQuery(key)) return res.status(400).send({ errorMessage: "That code is not a ticket" });
+  const chosen = typeof req.query.event === "string" ? req.query.event : undefined;
+  // The gate's event must be one the caller works on, whatever ticket is scanned.
+  if (chosen && !(await ticketScope(req.user!, chosen))) return res.status(403).send({ errorMessage: NOT_ASSIGNED });
   const existing = await findTicket(key);
   if (!existing) return res.status(404).send({ errorMessage: "Ticket not found" });
-  if (!(await mayHandle(req.user!, existing))) {
-    return res.status(403).send({ errorMessage: "This ticket is not for one of your events" });
+  const mine = await mayHandle(req.user!, existing);
+  if (!mine) return res.status(403).send({ errorMessage: "This ticket is not for one of your events" });
+  if (chosen && String(existing.event) !== chosen) {
+    // Another of their events can be named; they work on both.
+    const [there, here] = await Promise.all([eventModel.findById(existing.event).select("title"), eventModel.findById(chosen).select("title")]);
+    return res.status(403).send({ errorMessage: `This ticket is for ${there?.title || "another event"}, not ${here?.title || "this event"}` });
   }
   const event = existing.event ? publicEvent(await eventModel.findById(existing.event)) : null;
   if (!admit) return res.send({ ticket: existing, event, admitted: false });
@@ -125,6 +137,15 @@ const scan = (admit: boolean) => async (req: Request, res: Response) => {
 };
 router.get("/scan/:code", ensureUserAuthorized, gateRoles, gateTicketMisses, scan(false));
 router.post("/scan/:code", ensureUserAuthorized, gateRoles, gateTicketMisses, scan(true));
+
+/** How many of an event's tickets have been admitted, for the gate's counter. */
+router.get("/count", ensureUserAuthorized, gateRoles, async (req, res) => {
+  const event = typeof req.query.event === "string" ? req.query.event : undefined;
+  const scope = event ? await ticketScope(req.user!, event) : null;
+  if (!scope) return res.status(403).send({ errorMessage: NOT_ASSIGNED });
+  const [total, admitted] = await Promise.all([ticketModel.countDocuments(scope), ticketModel.countDocuments({ ...scope, status: Statuses.consumed })]);
+  res.send({ admitted, total });
+});
 
 router.get("/summary", ensureUserAuthorized, gateRoles, async (req, res) => {
   try {
