@@ -31,15 +31,33 @@ app.use(express.json({ limit: "5mb" }));
 app.use(express.urlencoded({ extended: true, limit: "5mb" }));
 
 const isTest = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
-const limiter = (max: number, windowMinutes = 15) =>
+const limiter = (max: number, windowMinutes = 15, exempt?: (req: Request) => boolean) =>
   rateLimit({
     windowMs: windowMinutes * 60 * 1000,
     max,
     standardHeaders: true,
     legacyHeaders: false,
-    skip: () => isTest,
+    skip: (req) => isTest || Boolean(exempt?.(req)),
     message: { errorMessage: "Too many requests, please try again later" },
   });
+
+const LOOPBACK = ["127.0.0.1", "::1", "::ffff:127.0.0.1"];
+
+/**
+ * The web server on this machine reads events to render pages, so all its visitors would share one
+ * allowance. Requests through nginx also arrive over loopback, but always carry X-Forwarded-For.
+ */
+const isLocalEventRead = (req: Request) =>
+  req.method === "GET" &&
+  /^\/events(\/|$)/.test(req.path) &&
+  req.headers["x-forwarded-for"] === undefined &&
+  LOOPBACK.includes(req.socket.remoteAddress || "");
+
+/**
+ * Status checks (about 25 per purchase, from buyers who may share a mobile carrier address) and
+ * provider callbacks. Everything else under /payments can prompt a phone or name its owner.
+ */
+const isPaymentFollowUp = (req: Request) => req.method === "GET" || /\/callback\/?$/i.test(req.path);
 
 app.get("/", (req: Request, res: Response) => {
   res.send("Welcome to Tickets");
@@ -55,8 +73,14 @@ app.use(["/users/login", "/users/register", "/users"], limiter(20));
 app.use("/momo", limiter(60));
 // Lookup names a wallet holder, so it is limited hard against enumeration.
 app.use("/payments/lookup", limiter(10, 1));
-app.use("/payments", limiter(60));
-app.use(limiter(600));
+app.use(
+  "/payments",
+  limiter(900, 15, (req) => !isPaymentFollowUp(req)),
+  limiter(60, 15, isPaymentFollowUp)
+);
+app.use(
+  limiter(600, 15, (req) => isLocalEventRead(req) || (req.path.startsWith("/payments/") && isPaymentFollowUp(req)))
+);
 
 app.use("/users", usersRoute);
 app.use("/events", eventsRoute);

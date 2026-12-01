@@ -7,7 +7,6 @@ import { ProviderConfigError } from "./services/providers/types";
 import { smsRoutes } from "./services/sms/routes";
 
 const PORT = process.env.PORT || 8081;
-process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
 
 const mongoDB =
   (process.env.TICKETS_DB as string) || "mongodb://localhost:27017/tickets";
