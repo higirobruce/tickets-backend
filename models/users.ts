@@ -37,6 +37,8 @@ export const userSchema = new mongoose.Schema(
     role: { type: String, enum: ["admin", "organiser", "staff", "agent"] },
     /** The events gate staff and agents are assigned to; they work on no others. */
     events: { type: [{ type: mongoose.Types.ObjectId, ref: "events" }], default: undefined },
+    /** Gate staff and agents only: every event, new ones included. An organiser's staff get that organiser's events. */
+    allEvents: { type: Boolean, default: undefined },
     organisation: String,
     /** For gate staff created by an organiser: the organiser whose events they may scan. */
     organiser: { type: mongoose.Types.ObjectId, ref: "users" },

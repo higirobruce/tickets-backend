@@ -177,3 +177,120 @@ describe("gate accounts made before assignments", () => {
     expect(roleOf({ role: "agent" })).toBe("agent");
   });
 });
+
+describe("the All events option", () => {
+  const allOf = (token: string, ids: string[]) => api().get("/events/assigned").set(bearer(token)).then((r) => r.body.map((e: any) => e.title).sort());
+
+  it("an organiser's staff get every event of that organiser, new ones included, and never another's", async () => {
+    const { one, events, add, reach, assign } = await world();
+    const gate = await add(one.token, "gate@example.com", { allEvents: true });
+    expect(gate.res.status).toBe(201);
+    expect(gate.res.body.allEvents).toBe(true);
+    expect(await reach(gate.token)).toEqual([1, 2]);
+    const fresh = (await api().post("/events").set(bearer(one.token)).send(eventBody({ title: "Fresh" }))).body;
+    await ticketModel.create({ number: 70, qrCode: "x", event: dbId(fresh._id) });
+    expect((await api().get("/tickets/scan/70").set(bearer(gate.token))).status).toBe(200);
+    expect(await allOf(gate.token, [])).toEqual(["A", "B", "Fresh"]);
+    expect((await api().get("/tickets/scan/3").set(bearer(gate.token))).status).toBe(403);
+    expect((await assign(one.token, gate.id, [events.a._id])).status).toBe(200);
+    expect(await reach(gate.token)).toEqual([1, 2]); // the list is kept, but "all" still wins
+  });
+
+  it("platform gate staff and agents get every organiser's events, new ones included", async () => {
+    const { admin, one, two, add, reach } = await world();
+    const door = await add(admin.token, "door@example.com", { allEvents: true });
+    const agent = await add(admin.token, "agent@example.com", { role: "agent", allEvents: true });
+    expect(await reach(door.token)).toEqual([1, 2, 3, 4]);
+    await api().post("/events").set(bearer(two.token)).send(eventBody({ title: "Later" }));
+    expect(await allOf(door.token, [])).toEqual(["A", "B", "C", "D", "Later"]);
+    expect((await api().get("/agent/payments").set(bearer(agent.token))).status).toBe(200);
+    expect(one.token).toBeTruthy();
+  });
+
+  it("an agent with all events handles any event's merchant payment", async () => {
+    process.env.PAYMENT_PROVIDERS = "mock";
+    process.env.TIKMONEY_MERCHANT_CODE = "778899";
+    const { resetProviders } = await import("../services/providers/registry");
+    resetProviders();
+    try {
+      const { admin, one, two, add } = await world();
+      const bif = (title: string) => eventBody({ title, packages: [{ title: "Regular", price: 5000, currency: "BIF" }] });
+      const mine = (await api().post("/events").set(bearer(one.token)).send(bif("Mine"))).body;
+      const theirs = (await api().post("/events").set(bearer(two.token)).send(bif("Theirs"))).body;
+      const agent = await add(admin.token, "agent@example.com", { role: "agent", allEvents: true });
+      const send = (event: any, id: string, phone: string) => api().post("/payments/start")
+        .send({ provider: "merchant", eventId: event._id, packageId: event.packages[0]._id, quantity: 1, phone, transactionId: id });
+      const first = await send(theirs, "ALL-0001", "79000111");
+      expect(first.status).toBe(202);
+      expect((await api().get("/agent/payments").set(bearer(agent.token))).body.payments).toHaveLength(1);
+      const done = await api().post(`/agent/payments/${first.body.refId}/approve`).set(bearer(agent.token)).send({ amount: 5000 });
+      expect(done.status).toBe(200);
+      const plain = await add(admin.token, "plain@example.com", { role: "agent", events: [mine._id] });
+      expect((await send(theirs, "ALL-0002", "79000222")).status).toBe(202);
+      expect((await api().get("/agent/payments").set(bearer(plain.token))).body.payments).toEqual([]);
+    } finally {
+      delete process.env.TIKMONEY_MERCHANT_CODE;
+      resetProviders();
+    }
+  });
+
+  it("can be switched on and off for an existing person, and goes back to their list", async () => {
+    const { one, events, add, reach, assign } = await world();
+    const gate = await add(one.token, "gate@example.com", { events: [events.a._id] });
+    expect(await reach(gate.token)).toEqual([1]);
+    const on = await api().put(`/users/staff/${gate.id}/events`).set(bearer(one.token)).send({ allEvents: true });
+    expect(on.status).toBe(200);
+    expect(on.body.allEvents).toBe(true);
+    expect(on.body.events).toHaveLength(1); // the list was not touched
+    expect(await reach(gate.token)).toEqual([1, 2]);
+    const off = await api().put(`/users/staff/${gate.id}/events`).set(bearer(one.token)).send({ allEvents: false, events: [events.b._id] });
+    expect(off.body).toMatchObject({ allEvents: false });
+    expect(await reach(gate.token)).toEqual([2]);
+    expect((await assign(one.token, gate.id, [])).status).toBe(200);
+    expect(await reach(gate.token)).toEqual([]);
+    const list = (await api().get("/users/staff").set(bearer(one.token))).body;
+    expect(list[0].allEvents).toBe(false);
+  });
+
+  it("is refused in any form other than on or off", async () => {
+    const { one, add } = await world();
+    for (const value of ["yes", 1, "true", null, {}, []]) {
+      expect([JSON.stringify(value), (await add(one.token, "x@example.com", { allEvents: value })).res.status]).toEqual([JSON.stringify(value), 400]);
+    }
+    const gate = await add(one.token, "gate@example.com");
+    for (const value of ["yes", 1, null]) {
+      expect((await api().put(`/users/staff/${gate.id}/events`).set(bearer(one.token)).send({ allEvents: value })).status).toBe(400);
+    }
+    expect(await userModel.countDocuments({ email: "x@example.com" })).toBe(0);
+  });
+
+  it("only the right people can change it", async () => {
+    const { admin, one, two, add } = await world();
+    const gate = await add(one.token, "gate@example.com");
+    const agent = await add(admin.token, "agent@example.com", { role: "agent" });
+    const body = { allEvents: true };
+    expect((await api().put(`/users/staff/${gate.id}/events`).set(bearer(two.token)).send(body)).status).toBe(404);
+    expect((await api().put(`/users/staff/${agent.id}/events`).set(bearer(one.token)).send(body)).status).toBe(404);
+    for (const who of [gate, agent]) expect((await api().put(`/users/staff/${gate.id}/events`).set(bearer(who.token)).send(body)).status).toBe(403);
+    expect((await api().put(`/users/staff/${gate.id}/events`).send(body)).status).toBe(401);
+    expect((await userModel.findOne({ email: "gate@example.com" }))!.allEvents).toBeUndefined();
+  });
+
+  it("does nothing for organisers and admins, who cannot be given it", async () => {
+    const { admin, one, reach } = await world();
+    await userModel.updateOne({ email: "one@example.com" }, { $set: { allEvents: true } });
+    expect(await reach(one.token)).toEqual([1, 2]);
+    expect((await api().post("/users").set(bearer(admin.token)).send(person("x@example.com", { role: "organiser", allEvents: true }))).status).toBe(201);
+    expect((await userModel.findOne({ email: "x@example.com" }))!.allEvents).toBeUndefined();
+  });
+
+  it("an organiser's staff lose events that move to another organiser, and stop when the organiser is deactivated", async () => {
+    const { admin, one, two, events, add, reach } = await world();
+    const gate = await add(one.token, "gate@example.com", { allEvents: true });
+    await api().put(`/events/${events.a._id}`).set(bearer(admin.token)).send({ owner: two.user._id });
+    expect(await reach(gate.token)).toEqual([2]);
+    await api().put(`/admin/users/${one.user._id}/status`).set(bearer(admin.token)).send({ status: "deactivated" });
+    expect((await api().get("/events/assigned").set(bearer(gate.token))).status).toBe(401);
+  });
+});
+

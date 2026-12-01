@@ -15,6 +15,7 @@ export interface AuthUser {
   organiser?: string;
   /** The events gate staff and agents are assigned to. */
   events?: string[];
+  allEvents?: boolean;
   email?: string;
   firstName?: string;
   lastName?: string;
@@ -109,7 +110,7 @@ export async function ensureUserAuthorized(
   // Logins made before stand-ins carry the id itself; they work until they expire.
   const id = databaseId(payload.sub) ?? String(payload.sub);
   const account: any = mongoose.isValidObjectId(id)
-    ? await userModel.findById(id).select("role status organiser events email firstName lastName").lean()
+    ? await userModel.findById(id).select("role status organiser events allEvents email firstName lastName").lean()
     : null;
   if (!account) return res.status(401).send({ errorMessage: "Please log in again" });
   const blocked = await blockedReason(account);
@@ -119,6 +120,7 @@ export async function ensureUserAuthorized(
     role: roleOf(account),
     organiser: account.organiser ? String(account.organiser) : undefined,
     events: (account.events || []).map(String),
+    allEvents: Boolean(account.allEvents),
     email: account.email,
     firstName: account.firstName,
     lastName: account.lastName,

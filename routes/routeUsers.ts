@@ -48,7 +48,7 @@ async function allowFirstUserOrAdmin(req: Request, res: Response, next: NextFunc
 
 type AccountResult = { status: number; body: any };
 
-async function createAccount(body: any, role: string, organiser?: string, status: AccountStatus = "active", events: string[] = []): Promise<AccountResult> {
+async function createAccount(body: any, role: string, organiser?: string, status: AccountStatus = "active", events: string[] = [], allEvents = false): Promise<AccountResult> {
   const { lastName, firstName, email, password, phoneNumber, organisation } = body || {};
   if (!email || !password || !firstName) {
     return { status: 400, body: { errorMessage: "firstName, email and password are required" } };
@@ -70,6 +70,7 @@ async function createAccount(body: any, role: string, organiser?: string, status
       organiser,
       status,
       events: TEAM_ROLES.includes(role) ? events : undefined,
+      allEvents: TEAM_ROLES.includes(role) && allEvents ? true : undefined,
     });
     return { status: 201, body: user };
   } catch (err: any) {
@@ -91,6 +92,9 @@ router.get("/me", ensureUserAuthorized, async (req, res) => {
 });
 
 const CHOOSE_EVENTS = "Choose events from the list";
+const ALL_EVENTS = "All events must be on or off";
+/** "All events" as sent: absent means off. Null when it is something else. */
+const allEventsOf = (value: unknown) => (value === undefined ? false : typeof value === "boolean" ? value : null);
 
 /** The team: an organiser's own gate staff; for an admin every gate account and agent. */
 router.get("/staff", ensureUserAuthorized, requireRole("organiser", "admin"), async (req, res) => {
@@ -112,7 +116,9 @@ router.post("/staff", ensureUserAuthorized, requireRole("organiser", "admin"), a
   const organiser = !isAdmin ? req.user!._id : role === "staff" && req.body?.organiser ? String(req.body.organiser) : undefined;
   const events = await assignableEvents(req.body?.events ?? [], organiser);
   if (!events) return res.status(400).send({ errorMessage: CHOOSE_EVENTS });
-  const result = await createAccount(req.body, role, organiser, "active", events);
+  const all = allEventsOf(req.body?.allEvents);
+  if (all === null) return res.status(400).send({ errorMessage: ALL_EVENTS });
+  const result = await createAccount(req.body, role, organiser, "active", events, all);
   res.status(result.status).send(result.status === 201 ? publicUser(result.body) : result.body);
 });
 
@@ -127,10 +133,19 @@ async function teamMember(req: Request) {
 router.put("/staff/:id/events", ensureUserAuthorized, requireRole("organiser", "admin"), async (req, res) => {
   const member = await teamMember(req);
   if (!member) return res.status(404).send({ errorMessage: "Staff account not found" });
-  const events = await assignableEvents(req.body?.events, member.organiser ? String(member.organiser) : undefined);
-  if (!events) return res.status(400).send({ errorMessage: CHOOSE_EVENTS });
-  await userModel.updateOne({ _id: member._id }, { $set: { events } });
-  res.send({ events: events.map((id) => new mongoose.Types.ObjectId(id)) });
+  const set: Record<string, unknown> = {};
+  if (req.body?.events !== undefined || req.body?.allEvents === undefined) {
+    const events = await assignableEvents(req.body?.events, member.organiser ? String(member.organiser) : undefined);
+    if (!events) return res.status(400).send({ errorMessage: CHOOSE_EVENTS });
+    set.events = events;
+  }
+  if (req.body?.allEvents !== undefined) {
+    if (typeof req.body.allEvents !== "boolean") return res.status(400).send({ errorMessage: ALL_EVENTS });
+    set.allEvents = req.body.allEvents;
+  }
+  await userModel.updateOne({ _id: member._id }, { $set: set });
+  const saved = await userModel.findById(member._id).select("events allEvents");
+  res.send({ events: saved!.events ?? [], allEvents: Boolean(saved!.allEvents) });
 });
 
 router.delete("/staff/:id", ensureUserAuthorized, requireRole("organiser", "admin"), async (req, res) => {
