@@ -10,6 +10,7 @@ import paymentsRoute from "./routes/routePayments";
 import ticketsRoute from "./routes/routeTickets";
 import adminRoute from "./routes/routeAdmin";
 import uploadsRoute from "./routes/routeUploads";
+import badgesRoute from "./routes/routeBadges";
 import agentRoute from "./routes/routeAgent";
 import { uploadsDir } from "./services/uploads";
 import { acceptPublicIds, hideIds } from "./services/publicIds";
@@ -109,6 +110,7 @@ app.use("/payments", paymentsRoute);
 app.use("/tickets", ticketsRoute);
 app.use("/admin", adminRoute);
 app.use("/agent", agentRoute);
+app.use("/badges", badgesRoute);
 app.use("/uploads", uploadsRoute);
 
 app.use((req: Request, res: Response) => {

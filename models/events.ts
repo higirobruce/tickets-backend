@@ -45,6 +45,12 @@ export const eventSchema = new mongoose.Schema({
   },
   /** Unpublished events are drafts: visible to their owner only. */
   published: { type: Boolean, default: true },
+  /** The start of this event's staff IDs, like "BF25". Set with the first badge and kept. */
+  badgePrefix: { type: String },
+  /** The organiser's own access zones for each badge role, by role key. Roles without an entry use the defaults. */
+  badgeZones: { type: mongoose.Schema.Types.Mixed },
+  /** The last staff ID number given for each role code, by code. */
+  badgeCounters: { type: mongoose.Schema.Types.Mixed },
 }, { timestamps: true });
 
 eventSchema.index({ owner: 1 });

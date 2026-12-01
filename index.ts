@@ -8,6 +8,7 @@ import { smsRoutes } from "./services/sms/routes";
 import { fillMissingSlugs } from "./services/slugs";
 import { assignExistingStaff } from "./services/team";
 import { eventModel } from "./models/events";
+import { purgeOldBadgePhotos } from "./services/badgePhotos";
 
 const PORT = process.env.PORT || 8081;
 
@@ -55,6 +56,13 @@ db.once("open", async () => {
   } catch (err) {
     console.error("Could not assign gate accounts to events:", err);
   }
+});
+
+// Staff photos are kept for a while after their event, then deleted. Checked at start and every day.
+const purgePhotos = () => purgeOldBadgePhotos().then((n) => n && console.log(`Deleted ${n} staff photo(s) of ended events`)).catch((err) => console.error("Could not delete old staff photos:", err));
+db.once("open", () => {
+  purgePhotos();
+  setInterval(purgePhotos, 24 * 60 * 60 * 1000).unref();
 });
 
 app.listen(PORT, () => {

@@ -2,7 +2,9 @@ import { Router, Request, Response } from "express";
 import { ensureUserAuthorized, requireRole } from "../middleware/auth";
 import { createEvent, findEvent, getAllEvents } from "../controllers/controllerEvents";
 import { eventModel } from "../models/events";
-import { canManageEvent, seesEveryEvent, workableEventIds } from "../services/access";
+import { seesEveryEvent, workableEventIds } from "../services/access";
+import { loadManagedEvent } from "../services/managedEvent";
+import eventBadges from "./routeEventBadges";
 import { eventDashboard, eventTickets, scannedByPackage, withScanned } from "../services/dashboard";
 import { mergePackages, publicEvent } from "../services/events";
 import { issueTickets, phoneFromPayload, ticketLink, ticketSms, toInternational } from "../services/tickets";
@@ -23,20 +25,6 @@ const EDITABLE = ["imageUrl", "title", "artist", "location", "description", "pac
 /** The two things only a person can say about an event, and taking them back. */
 const ACTIONS: Record<string, string> = { postpone: "postponed", cancel: "cancelled", resume: "scheduled" };
 const BROADCAST_MAX = 320;
-
-/** Loads the event in :id and answers 404/403 itself when the caller may not manage it. */
-async function loadManagedEvent(req: Request, res: Response) {
-  const event = await findEvent(String(req.params.id));
-  if (!event) {
-    res.status(404).send({ errorMessage: "Event not found" });
-    return null;
-  }
-  if (!canManageEvent(req.user!, event)) {
-    res.status(403).send({ errorMessage: "You do not manage this event" });
-    return null;
-  }
-  return event;
-}
 
 /** Marks events whose organiser is not active, for the admin screens: the public no longer sees them. */
 const marked = (event: any, hidden: Set<string>) => {
@@ -64,6 +52,9 @@ router.get("/assigned", ensureUserAuthorized, async (req, res) => {
   const [events, hidden] = await Promise.all([eventModel.find(filter).sort({ date: 1 }), inactiveOwners()]);
   res.send(events.map((event) => marked(event, hidden)));
 });
+
+// Staff badges: /events/:id/badges, /badge-setup and /badge-zones
+router.use("/:id", eventBadges);
 
 router.get("/:id", async (req, res) => {
   try {

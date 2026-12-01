@@ -11,6 +11,8 @@ vi.stubGlobal("fetch", fetchMock);
 // Uploads made by tests go to a folder of their own, removed afterwards.
 const uploads = fs.mkdtempSync(path.join(os.tmpdir(), "tikeventz-uploads-"));
 process.env.UPLOAD_DIR = uploads;
+const privateFiles = fs.mkdtempSync(path.join(os.tmpdir(), "tikeventz-private-"));
+process.env.PRIVATE_DIR = privateFiles;
 process.env.JWT_SECRET = "test-secret";
 process.env.TICKETS_WEB_URL = "http://web.test";
 process.env.TICKETS_BCKEND_URL = "http://api.test";
@@ -30,6 +32,7 @@ beforeAll(async () => {
   await import("../models/events");
   await import("../models/tickets");
   await import("../models/payments");
+  await import("../models/badges");
   await Promise.all(Object.values(mongoose.models).map((m) => m.init()));
 });
 
@@ -43,4 +46,5 @@ afterAll(async () => {
   await mongoose.connection.db!.dropDatabase();
   await mongoose.disconnect();
   fs.rmSync(uploads, { recursive: true, force: true });
+  fs.rmSync(privateFiles, { recursive: true, force: true });
 });

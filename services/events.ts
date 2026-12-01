@@ -4,6 +4,10 @@ import { endOf } from "./eventTiming";
 export function publicEvent(doc: any) {
   const event = typeof doc?.toObject === "function" ? doc.toObject() : { ...doc };
   if (event.date) event.endDate = endOf(event);
+  // Staff badge settings are the organiser's business.
+  delete event.badgePrefix;
+  delete event.badgeZones;
+  delete event.badgeCounters;
   event.packages = (event.packages || []).map((pkg: any) => {
     const remaining = typeof pkg.capacity === "number" ? Math.max(0, pkg.capacity - (pkg.sold || 0)) : null;
     return { ...pkg, remaining, soldOut: Boolean(pkg.soldOut) || remaining === 0 };
