@@ -3,10 +3,12 @@ import { ensureUserAuthorized, requireRole } from "../middleware/auth";
 import { createEvent, findEvent, getAllEvents } from "../controllers/controllerEvents";
 import { eventModel } from "../models/events";
 import { canManageEvent, seesEveryEvent, workableEventIds } from "../services/access";
-import { eventDashboard, eventTickets } from "../services/dashboard";
+import { eventDashboard, eventTickets, scannedByPackage, withScanned } from "../services/dashboard";
 import { mergePackages, publicEvent } from "../services/events";
-import { issueTickets, toInternational } from "../services/tickets";
-import { ticketRef } from "../services/ticketCodes";
+import { issueTickets, phoneFromPayload, ticketLink, ticketSms, toInternational } from "../services/tickets";
+import { languageFor } from "../services/sms/routes";
+import { smsSize } from "../services/sms/templates";
+import { ticketQuery, ticketRef } from "../services/ticketCodes";
 import { inactiveOwners, ownerIsActive } from "../services/accounts";
 import { dateChanges, endOf, eventState, newDatesProblem } from "../services/eventTiming";
 import { reserveCapacity } from "../services/payments";
@@ -47,11 +49,13 @@ router.get("/", async (req, res) => {
   res.send((await getAllEvents()).filter((e: any) => e.published !== false && !hidden.has(String(e.owner))).map(publicEvent));
 });
 
-/** Events the caller manages: their own for organisers, everything for admins. */
+/** Events the caller manages: their own for organisers, everything for admins. Packages carry `scanned`. */
 router.get("/mine", ensureUserAuthorized, async (req, res) => {
   const filter = seesEveryEvent(req.user!) ? {} : { owner: req.user!._id };
   const [events, hidden] = await Promise.all([eventModel.find(filter).sort({ date: -1 }), inactiveOwners()]);
-  res.send(events.map((event) => marked(event, hidden)));
+  // Each package also says how many of its tickets were scanned at the gate.
+  const scanned = await scannedByPackage(events.map((e) => e._id));
+  res.send(events.map((event) => withScanned(marked(event, hidden), scanned)));
 });
 
 /** The events the caller works on: for gate staff and agents, the ones assigned to them. */
@@ -118,6 +122,32 @@ router.get("/:id/tickets", ensureUserAuthorized, async (req, res) => {
   } catch (err) {
     res.status(500).send({ errorMessage: `${err}` });
   }
+});
+
+/**
+ * The SMS a ticket's buyer gets, built the way it is sent, so what the organiser previews is what goes out.
+ * `key` is the ticket's code (or the number of one sold before codes), and it must belong to this event.
+ */
+router.get("/:id/tickets/:key/sms", ensureUserAuthorized, async (req, res) => {
+  const event = await loadManagedEvent(req, res);
+  if (!event) return;
+  const query = ticketQuery(String(req.params.key));
+  const ticket: any = query && (await ticketModel.findOne({ ...query, event: event._id }));
+  if (!ticket) return res.status(404).send({ errorMessage: "Ticket not found" });
+  const phone = toInternational(ticket.phone ?? ticket.payment?.phone ?? phoneFromPayload(ticket.momoPayload));
+  const language = phone ? languageFor(phone) : "fr";
+  const text = ticketSms(event, ticket, ticket.ticketPackage, language);
+  res.send({
+    text,
+    ...smsSize(text),
+    language,
+    to: phone,
+    status: ticket.smsStatus || (phone ? "sent" : "none"),
+    ticket: ticketRef(ticket),
+    package: ticket.ticketPackage?.title,
+    link: ticketLink(ticket),
+    qrCode: ticket.qrCode,
+  });
 });
 
 function csvCell(value: any) {

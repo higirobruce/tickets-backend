@@ -87,11 +87,14 @@ describe("platform admin overview", () => {
 
     const res = await api().get("/admin/overview").set(bearer(admin.token));
     expect(res.status).toBe(200);
-    expect(res.body.totals).toEqual({ organisers: 2, pending: 0, events: 3, tickets: 4, paid: 3, revenue: [{ currency: "BIF", amount: 30000, tickets: 3 }], consumed: 1 });
+    expect(res.body.totals).toEqual({ organisers: 2, pending: 0, events: 3, tickets: 4, paid: 3, complimentary: 1, revenue: [{ currency: "BIF", amount: 30000, tickets: 3 }], consumed: 1 });
     const alpha = res.body.organisers.find((o: any) => o.email === "a@example.com");
     expect(alpha.organisation).toBe("Alpha Events");
     expect(alpha.events).toBe(2);
     expect(alpha.tickets).toBe(2);
+    expect(alpha).toMatchObject({ paid: 2, complimentary: 0 });
+    const beta = res.body.organisers.find((o: any) => o.email === "b@example.com");
+    expect(beta).toMatchObject({ tickets: 2, paid: 1, complimentary: 1 });
     expect(alpha.revenue).toEqual([{ currency: "BIF", amount: 25000, tickets: 2 }]);
     expect(res.body.recentEvents.map((e: any) => e.title).sort()).toEqual(["A1", "A2", "B1"]);
     expect(res.body.recentEvents[0].owner.organisation).toBeTypeOf("string");

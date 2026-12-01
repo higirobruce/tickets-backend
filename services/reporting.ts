@@ -30,6 +30,9 @@ export const isPaid: any = {
   ],
 };
 
+/** 1 for a ticket the organiser gave away (guests, press, sponsors), 0 for every other. */
+export const isComplimentary: any = { $cond: [{ $eq: ["$complimentary", true] }, 1, 0] };
+
 /** The number that paid, in MSISDN form. */
 export const payerPhone: any = { $ifNull: ["$payment.phone", "$momoPayload.payer.partyId"] };
 

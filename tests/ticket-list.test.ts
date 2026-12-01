@@ -103,3 +103,24 @@ describe("the organiser's ticket list", () => {
     expect((await list(event, owner.token)).status).toBe(200);
   });
 });
+
+describe("paid and complimentary tickets apart", () => {
+  it("the ticket list can show paid tickets alone, and free tickets alone", async () => {
+    const { owner, event } = await seed();
+    const paid = await api().get(`/events/${event._id}/tickets?status=paid&size=50`).set(bearer(owner.token));
+    expect(paid.body.total).toBe(20); // 23 tickets, the last three are free
+    expect(paid.body.tickets.every((t: any) => !t.complimentary)).toBe(true);
+    expect((await api().get(`/events/${event._id}/tickets?status=free`).set(bearer(owner.token))).body.total).toBe(3);
+  });
+
+  it("the dashboard counts them apart, and they add up to every ticket", async () => {
+    const { owner, event } = await seed();
+    const dash = (await api().get(`/events/${event._id}/dashboard`).set(bearer(owner.token))).body;
+    expect(dash.totals).toMatchObject({ tickets: 23, paid: 20, complimentary: 3 });
+    const sum = (key: string) => dash.byPackage.reduce((n: number, p: any) => n + p[key], 0);
+    expect(sum("paid")).toBe(20);
+    expect(sum("complimentary")).toBe(3);
+    expect(sum("count")).toBe(23);
+    expect(dash.totals.revenue).toEqual([{ currency: "BIF", amount: 20000, tickets: 20 }]); // free tickets earn nothing
+  });
+});

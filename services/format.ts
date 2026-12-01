@@ -15,3 +15,10 @@ export function formatStamp(value: any) {
   const get = (t: string) => parts.find((p) => p.type === t)?.value;
   return `${get("year")}-${get("month")}-${get("day")} ${get("hour")}:${get("minute")}`;
 }
+
+/** "Wed 2 Dec" (or "mer. 2 déc." in French) in the event timezone, for short messages. */
+export function formatDay(value: any, locale = "en-GB") {
+  const d = new Date(value);
+  if (isNaN(d.getTime())) return "";
+  return d.toLocaleString(locale, { timeZone: TZ, weekday: "short", day: "numeric", month: "short" }).replace(",", "");
+}

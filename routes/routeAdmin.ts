@@ -7,7 +7,7 @@ import { ticketModel } from "../models/tickets";
 import { paymentModel, PaymentStatuses } from "../models/payments";
 import { checkPayment, releaseReservation } from "../services/payments";
 import { fail } from "./routePayments";
-import { isPaid, paidAmount, paidCurrency, revenueByCurrency, Revenue } from "../services/reporting";
+import { isComplimentary, isPaid, paidAmount, paidCurrency, revenueByCurrency, Revenue } from "../services/reporting";
 import { notifyActivated, statusOf } from "../services/accounts";
 import { contains, digitsOf, pageOf, searchText } from "../services/paging";
 
@@ -31,7 +31,7 @@ router.get("/overview", async (req, res) => {
     userModel.find({ role: "organiser" }).select("-password -salt -reset").sort({ createdAt: -1 }),
     eventModel.countDocuments(),
     ticketModel.aggregate([
-      { $group: { _id: null, tickets: { $sum: 1 }, paid: { $sum: isPaid }, consumed: { $sum: isConsumed } } },
+      { $group: { _id: null, tickets: { $sum: 1 }, paid: { $sum: isPaid }, complimentary: { $sum: isComplimentary }, consumed: { $sum: isConsumed } } },
     ]),
     revenueByCurrency(),
     ticketModel.aggregate([
@@ -41,6 +41,7 @@ router.get("/overview", async (req, res) => {
           _id: { event: "$event", currency: paidCurrency },
           tickets: { $sum: 1 },
           paid: { $sum: isPaid },
+          complimentary: { $sum: isComplimentary },
           amount: { $sum: paidAmount },
         },
       },
@@ -55,14 +56,16 @@ router.get("/overview", async (req, res) => {
   }
 
   const events = await eventModel.find().select("owner date published");
-  const byOwner = new Map<string, { events: number; upcoming: number; tickets: number; revenue: Revenue }>();
+  const byOwner = new Map<string, { events: number; upcoming: number; tickets: number; paid: number; complimentary: number; revenue: Revenue }>();
   for (const e of events as any[]) {
     const key = String(e.owner || "");
-    const row = byOwner.get(key) || { events: 0, upcoming: 0, tickets: 0, revenue: [] };
+    const row = byOwner.get(key) || { events: 0, upcoming: 0, tickets: 0, paid: 0, complimentary: 0, revenue: [] };
     row.events += 1;
     if (e.published !== false && e.date > new Date()) row.upcoming += 1;
     for (const stats of statsByEvent.get(String(e._id)) || []) {
       row.tickets += stats.tickets;
+      row.paid += stats.paid;
+      row.complimentary += stats.complimentary;
       // Unpaid tickets still form a currency group; they add no revenue line.
       if (stats.paid) addRevenue(row.revenue, stats._id.currency, stats.amount, stats.paid);
     }
@@ -70,18 +73,18 @@ router.get("/overview", async (req, res) => {
   }
   for (const row of byOwner.values()) row.revenue.sort((a, b) => b.amount - a.amount);
 
-  const t = ticketTotals || { tickets: 0, paid: 0, consumed: 0 };
+  const t = ticketTotals || { tickets: 0, paid: 0, complimentary: 0, consumed: 0 };
   const rows = organisers.map((o: any) => ({
     ...publicUser(o),
     status: statusOf(o),
-    ...(byOwner.get(String(o._id)) || { events: 0, upcoming: 0, tickets: 0, revenue: [] }),
+    ...(byOwner.get(String(o._id)) || { events: 0, upcoming: 0, tickets: 0, paid: 0, complimentary: 0, revenue: [] }),
   }));
   // Accounts waiting for approval come first; otherwise newest first, as found.
   rows.sort((a: any, b: any) => Number(b.status === "pending") - Number(a.status === "pending"));
   const pending = rows.filter((row: any) => row.status === "pending").length;
 
   res.send({
-    totals: { organisers: organisers.length, pending, events: eventsCount, tickets: t.tickets, paid: t.paid, revenue, consumed: t.consumed },
+    totals: { organisers: organisers.length, pending, events: eventsCount, tickets: t.tickets, paid: t.paid, complimentary: t.complimentary, revenue, consumed: t.consumed },
     organisers: rows,
     recentEvents,
   });

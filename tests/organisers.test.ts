@@ -101,7 +101,7 @@ describe("event dashboard", () => {
       { number: 1, qrCode: "x", event: dbId(eventId), ticketPackage: { title: "VIP", price: 20000 }, momoPayload: { amount: "20000", payer: { partyId: "250788000001" } }, status: "consumed" },
       { number: 2, qrCode: "x", event: dbId(eventId), ticketPackage: { title: "VIP", price: 20000 }, momoPayload: { amount: "20000", payer: { partyId: "250788000002" } } },
       { number: 3, qrCode: "x", event: dbId(eventId), ticketPackage: { title: "Regular", price: 5000 }, momoPayload: { amount: "5000", payer: { partyId: "250788000003" } } },
-      { number: 4, qrCode: "x", event: dbId(eventId), ticketPackage: { title: "Regular", price: 5000 } }, // complimentary, no payment
+      { number: 4, qrCode: "x", event: dbId(eventId), ticketPackage: { title: "Regular", price: 5000 }, complimentary: true },
       { number: 5, qrCode: "x", event: dbId(otherEventId), ticketPackage: { title: "VIP", price: 20000 }, momoPayload: { amount: "20000" } },
     ]);
   }
@@ -116,9 +116,11 @@ describe("event dashboard", () => {
     const res = await api().get(`/events/${event._id}/dashboard`).set(bearer(a.token));
     expect(res.status).toBe(200);
     expect(res.body.event.title).toBe(event.title);
-    expect(res.body.totals).toEqual({ tickets: 4, paid: 3, revenue: [{ currency: "BIF", amount: 45000, tickets: 3 }], consumed: 1, pending: 3 });
+    expect(res.body.totals).toEqual({ tickets: 4, paid: 3, complimentary: 1, revenue: [{ currency: "BIF", amount: 45000, tickets: 3 }], consumed: 1, pending: 3 });
     const vip = res.body.byPackage.find((p: any) => p.title === "VIP");
-    expect(vip).toEqual({ title: "VIP", currency: "BIF", count: 2, revenue: 40000, consumed: 1 });
+    expect(vip).toEqual({ title: "VIP", currency: "BIF", count: 2, paid: 2, complimentary: 0, revenue: 40000, consumed: 1 });
+    const regular = res.body.byPackage.find((p: any) => p.title === "Regular");
+    expect(regular).toEqual({ title: "Regular", currency: "BIF", count: 2, paid: 1, complimentary: 1, revenue: 5000, consumed: 0 });
     expect(res.body.recent).toHaveLength(4);
     expect(res.body.recent[0].qrCode).toBeUndefined();
     expect(res.body.recent[0].number).toBeTypeOf("number");

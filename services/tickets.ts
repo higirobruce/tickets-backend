@@ -6,6 +6,7 @@ import sendMessage from "../services/sms";
 // Routing helpers come from ./sms/routes, not the index, because tests mock the index with only a default export.
 import { languageFor, routeFor, type Language } from "./sms/routes";
 import { ticketText } from "./sms/templates";
+import { formatDay } from "./format";
 import { emailConfigured, sendTicketEmail } from "./email";
 import { newTicketCode, ticketKey, ticketRef, type TicketName } from "./ticketCodes";
 
@@ -21,7 +22,15 @@ export function webUrl() {
   return (process.env.TICKETS_WEB_URL || "https://tikeventz.com").replace(/\/$/, "");
 }
 
-/** The link in the SMS and, without `showOnly`, in the QR code. */
+/**
+ * The short link in the SMS: the web address of the ticket's own page. The code in it is the ticket's,
+ * so every buyer gets a link no one else can guess.
+ */
+export function ticketLink(ticket: TicketName) {
+  return `${webUrl().replace(/^https?:\/\//, "")}/t/${ticketKey(ticket)}`;
+}
+
+/** The link in the QR code and, with `showOnly`, in the first SMS version that went out. */
 export function validateUrl(key: string, showOnly = false) {
   const base = `${backendUrl()}/tickets/validate/${key}`;
   return showOnly ? `${base}?showOnly=1` : base;
@@ -33,14 +42,17 @@ export function validateUrl(key: string, showOnly = false) {
  */
 const newTicketNumber = () => crypto.randomInt(1_000_000_000, 2 ** 47);
 
-export function ticketSms(eventTitle: string | undefined, ticket: TicketName, ticketPackage: any, language: Language = "fr") {
+/** The SMS a buyer gets for a ticket: a short template with the event, category, day, place and their own link. */
+export function ticketSms(event: { title?: string; date?: any; location?: string } | null | undefined, ticket: TicketName, ticketPackage: any, language: Language = "fr") {
   return ticketText(language, {
-    eventTitle,
+    eventTitle: event?.title,
     ref: ticketRef(ticket),
-    link: validateUrl(ticketKey(ticket), true),
+    link: ticketLink(ticket),
     packageTitle: ticketPackage?.title,
     price: ticketPackage?.price,
     currency: ticketPackage?.currency,
+    day: event?.date ? formatDay(event.date, language === "fr" || language === "rn" ? "fr-FR" : "en-GB") : undefined,
+    venue: event?.location,
   });
 }
 
@@ -95,12 +107,13 @@ export async function issueTickets(options: IssueOptions) {
       complimentary: Boolean(options.complimentary),
       note: options.note,
       smsStatus,
+      phone: phone?.replace(/^\+/, ""),
     }));
   }
 
   if (phone) {
     for (const ticket of saved) {
-      sendMessage(phone, ticketSms(eventDoc?.title, ticket, options.ticketPackage, language), "TIKEVENTZ");
+      sendMessage(phone, ticketSms(eventDoc, ticket, options.ticketPackage, language), "TIKEVENTZ");
     }
   }
   const email = options.buyer?.email;

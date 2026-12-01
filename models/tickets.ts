@@ -44,6 +44,8 @@ export const ticketSchema = new mongoose.Schema(
     note: String,
     /** "sent" | "unrouted" (no SMS route for the phone's country) | "none" (no phone). */
     smsStatus: String,
+    /** Where the ticket's SMS went (digits, with the country code). Tickets bought online also hold it in `payment`. */
+    phone: String,
   },
   { timestamps: true }
 );
