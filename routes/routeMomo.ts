@@ -124,7 +124,7 @@ router.post("/sendSMS", ensureUserAuthorized, async (req, res) => {
   if (!to || !ticketNumber) {
     return res.status(400).send({ errorMessage: "partyId and ticketNumber are required" });
   }
-  sendMessage(to, ticketSms(eventTitle, Number(ticketNumber), ticketPackage), "EVENTIXR");
+  sendMessage(to, ticketSms(eventTitle, Number(ticketNumber), ticketPackage), "TIKEVENTZ");
   res.send({ message: "done" });
 });
 

@@ -18,7 +18,7 @@ export function backendUrl() {
 
 /** Public web app that ticket links and QR redirects point at. */
 export function webUrl() {
-  return (process.env.TICKETS_WEB_URL || "https://www.eventixr.com").replace(/\/$/, "");
+  return (process.env.TICKETS_WEB_URL || "https://tikeventz.com").replace(/\/$/, "");
 }
 
 export function validateUrl(number: number, showOnly = false) {
@@ -98,7 +98,7 @@ export async function issueTickets(options: IssueOptions) {
 
   if (phone) {
     for (const ticket of saved) {
-      sendMessage(phone, ticketSms(eventDoc?.title, ticket.number, options.ticketPackage, language), "EVENTIXR");
+      sendMessage(phone, ticketSms(eventDoc?.title, ticket.number, options.ticketPackage, language), "TIKEVENTZ");
     }
   }
   const email = options.buyer?.email;

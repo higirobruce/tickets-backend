@@ -137,7 +137,7 @@ router.post("/:id/broadcast", ensureUserAuthorized, async (req, res) => {
     const phone = toInternational(t.payment?.phone ?? t.momoPayload?.payer?.partyId);
     if (phone) phones.add(phone);
   }
-  for (const phone of phones) sendMessage(phone, `${event.title}: ${message}`, "EVENTIXR");
+  for (const phone of phones) sendMessage(phone, `${event.title}: ${message}`, "TIKEVENTZ");
   res.send({ recipients: phones.size });
 });
 

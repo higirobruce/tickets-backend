@@ -135,7 +135,7 @@ router.post("/forgot", async (req, res) => {
     const code = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
     user.reset = { hash: sha(code), expires: new Date(Date.now() + CODE_TTL_MS) };
     await user.save();
-    sendMessage(phone, `Your EvenTixr code is ${code}. It expires in 15 minutes.`, "EVENTIXR");
+    sendMessage(phone, `Your TikEventz code is ${code}. It expires in 15 minutes.`, "TIKEVENTZ");
     return res.send({ ok: true, via: "sms" });
   }
   if (emailConfigured()) {

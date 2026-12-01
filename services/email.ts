@@ -33,12 +33,12 @@ export async function sendPasswordResetEmail(to: string, link: string) {
     await mailer.sendMail({
       from: process.env.EMAIL_FROM,
       to,
-      subject: "Reset your EvenTixr password",
+      subject: "Reset your TikEventz password",
       text: `Open this link to choose a new password. It works once and expires in one hour.\n${link}`,
-      html: `<div style="font-family:Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;color:#17141a">
+      html: `<div style="font-family:Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;color:#2d0a3f">
         <p>Open the link below to choose a new password. It works once and expires in one hour.</p>
-        <p><a href="${link}" style="background:#e8541e;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;display:inline-block">Choose a new password</a></p>
-        <p style="color:#5d5864;font-size:13px">If you did not ask for this, you can ignore the email.</p></div>`,
+        <p><a href="${link}" style="background:#7b1fa2;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;display:inline-block">Choose a new password</a></p>
+        <p style="color:#4a4a6a;font-size:13px">If you did not ask for this, you can ignore the email.</p></div>`,
     });
     return true;
   } catch (err) {
@@ -57,14 +57,14 @@ export async function sendTicketEmail(to: string, ticket: any, event: any | null
     ? Buffer.from(ticket.qrCode.slice("data:image/png;base64,".length), "base64")
     : null;
   const html = `
-    <div style="font-family:Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;color:#17141a">
+    <div style="font-family:Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;color:#2d0a3f">
       <h1 style="font-size:22px;margin:0 0 8px">${escape(title)}</h1>
-      <p style="margin:0 0 16px;color:#5d5864">${escape(when)}${event?.location ? ` · ${escape(event.location)}` : ""}</p>
+      <p style="margin:0 0 16px;color:#4a4a6a">${escape(when)}${event?.location ? ` · ${escape(event.location)}` : ""}</p>
       <p style="margin:0 0 16px">Ticket number <strong style="font-size:20px">${escape(ticket.number)}</strong>
          · ${escape(ticket.ticketPackage?.title || "")}</p>
       ${qr ? `<p><img src="cid:ticket-qr" width="200" height="200" alt="Ticket QR code"></p>` : ""}
-      <p><a href="${link}" style="background:#e8541e;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;display:inline-block">Open your ticket</a></p>
-      <p style="color:#5d5864;font-size:13px">Show the QR code at the gate. A screenshot works too.</p>
+      <p><a href="${link}" style="background:#7b1fa2;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;display:inline-block">Open your ticket</a></p>
+      <p style="color:#4a4a6a;font-size:13px">Show the QR code at the gate. A screenshot works too.</p>
     </div>`;
   try {
     const mailer = await transporter();
