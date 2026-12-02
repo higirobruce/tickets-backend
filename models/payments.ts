@@ -25,6 +25,8 @@ export const paymentSchema = new mongoose.Schema(
     amount: Number,
     currency: String,
     phone: String,
+    /** Where the tickets' SMS go when the buyer asked for another number than the one that paid. */
+    ticketPhone: String,
     status: { type: String, default: PaymentStatuses.pending },
     payload: {},
     momoPayload: {},

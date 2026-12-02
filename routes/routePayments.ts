@@ -18,9 +18,9 @@ router.get("/providers", (req, res) => {
 });
 
 router.post("/start", async (req, res, next) => {
-  const { provider, eventId, packageId, quantity, phone, buyer, transactionId } = req.body || {};
+  const { provider, eventId, packageId, quantity, phone, ticketPhone, buyer, transactionId } = req.body || {};
   try {
-    const result = await startPayment({ provider, eventId, packageId, quantity, phone, buyer, transactionId });
+    const result = await startPayment({ provider, eventId, packageId, quantity, phone, ticketPhone, buyer, transactionId });
     res.status(result.code).send(result.body);
   } catch (err) {
     fail(res, next, err);

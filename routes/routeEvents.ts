@@ -1,4 +1,5 @@
 import { Router, Request, Response } from "express";
+import mongoose from "mongoose";
 import { ensureUserAuthorized, requireRole } from "../middleware/auth";
 import { createEvent, findEvent, getAllEvents } from "../controllers/controllerEvents";
 import { eventModel } from "../models/events";
@@ -8,7 +9,7 @@ import eventBadges from "./routeEventBadges";
 import { eventDashboard, eventTickets, scannedByPackage, withScanned } from "../services/dashboard";
 import { mergePackages, publicEvent } from "../services/events";
 import { issueTickets, phoneFromPayload, ticketLink, ticketSms, toInternational } from "../services/tickets";
-import { languageFor } from "../services/sms/routes";
+import { languageFor, routeFor } from "../services/sms/routes";
 import { smsSize } from "../services/sms/templates";
 import { ticketQuery, ticketRef } from "../services/ticketCodes";
 import { inactiveOwners, ownerIsActive } from "../services/accounts";
@@ -115,20 +116,12 @@ router.get("/:id/tickets", ensureUserAuthorized, async (req, res) => {
   }
 });
 
-/**
- * The SMS a ticket's buyer gets, built the way it is sent, so what the organiser previews is what goes out.
- * `key` is the ticket's code (or the number of one sold before codes), and it must belong to this event.
- */
-router.get("/:id/tickets/:key/sms", ensureUserAuthorized, async (req, res) => {
-  const event = await loadManagedEvent(req, res);
-  if (!event) return;
-  const query = ticketQuery(String(req.params.key));
-  const ticket: any = query && (await ticketModel.findOne({ ...query, event: event._id }));
-  if (!ticket) return res.status(404).send({ errorMessage: "Ticket not found" });
+/** The SMS a ticket's buyer gets, built the way it is sent, with where it went and how big it is. */
+function smsInfo(event: any, ticket: any) {
   const phone = toInternational(ticket.phone ?? ticket.payment?.phone ?? phoneFromPayload(ticket.momoPayload));
   const language = phone ? languageFor(phone) : "fr";
   const text = ticketSms(event, ticket, ticket.ticketPackage, language);
-  res.send({
+  return {
     text,
     ...smsSize(text),
     language,
@@ -138,7 +131,59 @@ router.get("/:id/tickets/:key/sms", ensureUserAuthorized, async (req, res) => {
     package: ticket.ticketPackage?.title,
     link: ticketLink(ticket),
     qrCode: ticket.qrCode,
-  });
+    resends: ticket.smsResends?.length || 0,
+    lastResend: ticket.smsResends?.at(-1)?.at,
+  };
+}
+
+/** The ticket in :key when it belongs to the event, or null after answering 404 itself. */
+async function loadTicket(req: Request, res: Response, event: any) {
+  const query = ticketQuery(String(req.params.key));
+  const ticket: any = query && (await ticketModel.findOne({ ...query, event: event._id }));
+  if (!ticket) res.status(404).send({ errorMessage: "Ticket not found" });
+  return ticket;
+}
+
+/**
+ * The SMS a ticket's buyer gets, built the way it is sent, so what the organiser previews is what goes out.
+ * `key` is the ticket's code (or the number of one sold before codes), and it must belong to this event.
+ */
+router.get("/:id/tickets/:key/sms", ensureUserAuthorized, async (req, res) => {
+  const event = await loadManagedEvent(req, res);
+  if (!event) return;
+  const ticket = await loadTicket(req, res, event);
+  if (!ticket) return;
+  res.send(smsInfo(event, ticket));
+});
+
+/** The SMS of a ticket can be sent again this many times, to keep a typing slip from becoming a flood. */
+export const MAX_SMS_RESENDS = 5;
+
+/**
+ * Sends a ticket's SMS again: to the number it has, or to a new one when the first was wrong. From then on
+ * that number is the ticket's. Only the organiser of the event and admins can.
+ */
+router.post("/:id/tickets/:key/sms", ensureUserAuthorized, async (req, res) => {
+  const event = await loadManagedEvent(req, res);
+  if (!event) return;
+  const ticket = await loadTicket(req, res, event);
+  if (!ticket) return;
+  const typed = req.body?.phone;
+  const digits = typed === undefined || typed === null || typed === "" ? "" : String(typed).replace(/[\s+()-]/g, "");
+  const given = /^[67]\d{7}$/.test(digits) ? `257${digits}` : /^\d{10,15}$/.test(digits) ? digits : "";
+  if (digits && !given) return res.status(400).send({ errorMessage: "Enter the number as 79 123 456, or with the country code" });
+  const phone = toInternational(given || ticket.phone || ticket.payment?.phone || phoneFromPayload(ticket.momoPayload));
+  if (!phone) return res.status(400).send({ errorMessage: "This ticket has no phone number. Enter one to send the SMS to" });
+  if ((ticket.smsResends?.length || 0) >= MAX_SMS_RESENDS) {
+    return res.status(409).send({ errorMessage: `This ticket's SMS has already been sent again ${MAX_SMS_RESENDS} times` });
+  }
+  ticket.phone = phone.replace(/^\+/, "");
+  ticket.smsStatus = routeFor(phone) ? "sent" : "unrouted";
+  ticket.smsResends = [...(ticket.smsResends || []), { at: new Date(), by: new mongoose.Types.ObjectId(req.user!._id), to: ticket.phone }];
+  await ticket.save();
+  const info = smsInfo(event, ticket);
+  if (ticket.smsStatus === "sent") sendMessage(phone, info.text, "TIKEVENTZ");
+  res.send({ ...info, sent: ticket.smsStatus === "sent" });
 });
 
 function csvCell(value: any) {

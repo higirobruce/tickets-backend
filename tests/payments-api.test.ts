@@ -84,10 +84,10 @@ describe("POST /payments/start", () => {
     }
     expect(fetchMock).not.toHaveBeenCalled();
   });
-  it("quantity is clamped to 1..6 and never zero", async () => {
+  it("quantity is clamped to 1..10 and never zero", async () => {
     process.env.PAYMENT_PROVIDERS = "mock"; resetProviders();
     const event = await seedEvent(); const pkg: any = event.packages[0];
-    for (const [q, expected] of [["2.5", 2], [0, 1], [-1, 1], [99, 6], ["abc", 1]] as const) {
+    for (const [q, expected] of [["2.5", 2], [0, 1], [-1, 1], [99, 10], ["abc", 1]] as const) {
       const res = await api().post("/payments/start").send({ provider: "mock", eventId: String(event._id), packageId: String(pkg._id), quantity: q, phone: "79123456" });
       expect(res.body.tickets).toHaveLength(expected);
     }

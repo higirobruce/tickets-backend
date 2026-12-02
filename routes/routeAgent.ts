@@ -44,6 +44,7 @@ async function describe(payments: any[]) {
       amount: p.amount,
       currency: p.currency,
       phone: p.phone,
+      ticketPhone: p.ticketPhone,
       quantity: p.quantity,
       package: p.ticketPackage?.title,
       event: event ? { title: event.title, date: event.date } : null,

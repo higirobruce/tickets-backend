@@ -46,6 +46,8 @@ export const ticketSchema = new mongoose.Schema(
     smsStatus: String,
     /** Where the ticket's SMS went (digits, with the country code). Tickets bought online also hold it in `payment`. */
     phone: String,
+    /** Each time an organiser sent the SMS again, to whom (digits) and by whom. */
+    smsResends: { type: [{ at: Date, by: mongoose.Types.ObjectId, to: String }], default: undefined },
   },
   { timestamps: true }
 );

@@ -141,7 +141,15 @@ async function verifyStale(payment: any, verifyCutoff: Date) {
 
 export async function successfulResponse(payment: any) {
   const tickets = await ticketModel.find({ _id: { $in: payment.tickets || [] } });
-  return { ...(payment.momoPayload || {}), status: "SUCCESSFUL", tickets };
+  return { ...(payment.momoPayload || {}), status: "SUCCESSFUL", tickets, sentTo: maskedPhone(payment.ticketPhone ?? payment.phone) };
+}
+
+/** A phone number with its middle hidden, for telling a buyer where their tickets went: "+257 79••••11". */
+export function maskedPhone(phone?: string | null) {
+  const digits = String(phone ?? "").replace(/\D/g, "");
+  if (digits.length < 8) return undefined;
+  const local = digits.slice(-8);
+  return `+${digits.slice(0, -8)} ${local.slice(0, 2)}••••${local.slice(-2)}`;
 }
 
 /**
@@ -196,7 +204,8 @@ export async function settlePayment(payment: any, result: StatusResult): Promise
       event: claimed.event,
       momoPayload: raw,
       momoRef: refId,
-      phone,
+      // The SMS go to the number the buyer chose for them; the payment itself stays with whoever paid.
+      phone: claimed.ticketPhone ?? phone,
       buyer: claimed.buyer,
       payment: {
         provider: claimed.provider,
@@ -213,7 +222,7 @@ export async function settlePayment(payment: any, result: StatusResult): Promise
     claimed.providerRef = result.providerRef;
     claimed.issueError = undefined;
     await claimed.save();
-    return { code: 200, body: { ...raw, status: "SUCCESSFUL", tickets } };
+    return { code: 200, body: { ...raw, status: "SUCCESSFUL", tickets, sentTo: maskedPhone(claimed.ticketPhone ?? claimed.phone) } };
   } catch (err) {
     await paymentModel.updateOne({ refId }, { $set: { status: PaymentStatuses.pending, issueError: `${err}` } });
     return { code: 500, body: { errorMessage: `Payment succeeded but ticket issue failed: ${err}`, refId } };
@@ -242,7 +251,8 @@ async function retakeReleasedSeats(claimed: any) {
   console.warn(`Late success re-took released seats for refId ${claimed.refId}`);
 }
 
-export const MAX_QUANTITY = 6;
+/** The most tickets one order may hold. Each gets its own SMS and its own link. */
+export const MAX_QUANTITY = 10;
 
 /** Whole tickets only, at least one and at most MAX_QUANTITY, whatever the client sent. */
 export function normaliseQuantity(q: unknown): number {
@@ -257,6 +267,8 @@ export interface StartRequest {
   packageId: string;
   quantity: unknown;
   phone: string;
+  /** Another number for the tickets' SMS than the one that pays, in the same form as `phone`. */
+  ticketPhone?: unknown;
   buyer?: { name?: string; email?: string };
   /** Merchant code payments only. */
   transactionId?: unknown;
@@ -300,6 +312,16 @@ export async function startPayment(r: StartRequest): Promise<{ code: number; bod
     phone = provider.phone.countryCode + r.phone;
   }
 
+  // The tickets may go to someone else's phone: the one that pays is only asked to pay.
+  let ticketPhone: string | undefined;
+  if (r.ticketPhone !== undefined && r.ticketPhone !== null && r.ticketPhone !== "") {
+    if (!provider.phone || typeof r.ticketPhone !== "string" || !new RegExp(provider.phone.pattern).test(r.ticketPhone)) {
+      return badRequest(`Number for the tickets: ${provider.phone?.hint ?? "not accepted"}`);
+    }
+    const other = provider.phone.countryCode + r.ticketPhone;
+    if (other !== phone) ticketPhone = other;
+  }
+
   const quantity = normaliseQuantity(r.quantity);
 
   let transactionId: string | null = null;
@@ -337,6 +359,7 @@ export async function startPayment(r: StartRequest): Promise<{ code: number; bod
       amount,
       currency,
       phone,
+      ticketPhone,
       event: event._id,
       ticketPackage: pkg,
       quantity,
