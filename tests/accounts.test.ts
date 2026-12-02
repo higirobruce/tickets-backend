@@ -1,6 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from "vitest";
 import sendMessage from "../services/sms";
-import { sendAccountActiveEmail, sendPasswordResetEmail } from "../services/email";
+import { mailbox } from "./mailbox";
 import { api, registerAndLogin, registerOrganiser, eventBody, dbId } from "./helpers";
 import { userModel } from "../models/users";
 import { eventModel } from "../models/events";
@@ -10,18 +10,15 @@ import { settlePayment } from "../services/payments";
 import { resetProviders } from "../services/providers/registry";
 
 vi.mock("../services/sms", () => ({ default: vi.fn() }));
-vi.mock("../services/email", () => ({
-  sendTicketEmail: vi.fn(async () => true),
-  sendPasswordResetEmail: vi.fn(async () => true),
-  sendAccountActiveEmail: vi.fn(async () => true),
-  emailConfigured: () => true,
-}));
+const mail = mailbox();
+beforeAll(() => mail.on());
+afterAll(() => mail.off());
 
 const smsMock = sendMessage as unknown as ReturnType<typeof vi.fn>;
-const activeMail = sendAccountActiveEmail as unknown as ReturnType<typeof vi.fn>;
-const resetMail = sendPasswordResetEmail as unknown as ReturnType<typeof vi.fn>;
+/** The first link in the text of the email sent to this address. */
+const linkIn = (to: string, subject: RegExp) => mail.sent.find((m) => m.to === to && subject.test(m.subject))?.text.match(/https?:\/\/\S+/)?.[0] as string;
 const bearer = (t: string) => ({ Authorization: `Bearer ${t}` });
-beforeEach(() => { smsMock.mockReset(); activeMail.mockClear(); resetMail.mockClear(); process.env.PAYMENTS_MODE = "mock"; resetProviders(); });
+beforeEach(() => { smsMock.mockReset(); mail.reset(); process.env.PAYMENTS_MODE = "mock"; resetProviders(); });
 
 const PASSWORD = "pw-123456";
 const login = (username: string, password = PASSWORD) => api().post("/users/login").send({ username, password });
@@ -68,7 +65,8 @@ describe("a new account", () => {
   it("gets no login from a password reset either", async () => {
     await signUp("new@example.com");
     await api().post("/users/forgot").send({ email: "new@example.com" });
-    const token = new URL(resetMail.mock.calls[0][1]).searchParams.get("token");
+    await mail.flush();
+    const token = new URL(linkIn("new@example.com", /password|mot de passe/i)).searchParams.get("token");
     const res = await api().post("/users/reset").send({ token, password: "new-pass-123" });
     expect(res.status).toBe(200);
     expect(res.body.token).toBeUndefined();
@@ -91,7 +89,10 @@ describe("a new account", () => {
     expect(res.body.status).toBe("active");
     expect((await login("new@example.com")).status).toBe(200);
     expect(smsMock).toHaveBeenCalledWith("+25779000555", expect.stringContaining("http://web.test/admin"), "TIKEVENTZ");
-    expect(activeMail).toHaveBeenCalledWith("new@example.com", "http://web.test/admin");
+    await mail.flush();
+    const active = mail.sent.find((m) => m.to === "new@example.com" && /activ/i.test(m.subject));
+    expect(active.text).toContain("http://web.test/admin");
+    expect(active.subject).toBe("Votre compte TikEventz est activé"); // the account's phone is Burundian, so French
   });
 });
 

@@ -1,10 +1,10 @@
 const TZ = process.env.EVENT_TIMEZONE || "Africa/Bujumbura";
 
 /** "Sun 25 Oct 2026, 17:00" in the event timezone. */
-export function formatDateTime(value: any) {
+export function formatDateTime(value: any, locale = "en-GB") {
   const d = new Date(value);
   if (isNaN(d.getTime())) return "";
-  return d.toLocaleString("en-GB", { timeZone: TZ, weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).replace(",", "");
+  return d.toLocaleString(locale, { timeZone: TZ, weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).replace(",", "");
 }
 
 /** "2026-10-25 17:00" for spreadsheets. */

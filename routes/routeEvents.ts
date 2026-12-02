@@ -17,6 +17,7 @@ import { dateChanges, endOf, eventState, newDatesProblem } from "../services/eve
 import { reserveCapacity } from "../services/payments";
 import { ticketModel } from "../models/tickets";
 import sendMessage from "../services/sms";
+import { MAX_EMAIL_RESENDS, emailConfigured, emailTickets, ticketEmailInfo, validEmail } from "../services/email";
 import { formatStamp } from "../services/format";
 
 let router = Router();
@@ -155,7 +156,7 @@ router.get("/:id/tickets/:key/sms", ensureUserAuthorized, async (req, res) => {
   if (!event) return;
   const ticket = await loadTicket(req, res, event);
   if (!ticket) return;
-  res.send(smsInfo(event, ticket));
+  res.send({ ...smsInfo(event, ticket), email: await ticketEmailInfo(ticket) });
 });
 
 /** The SMS of a ticket can be sent again this many times, to keep a typing slip from becoming a flood. */
@@ -186,6 +187,36 @@ router.post("/:id/tickets/:key/sms", ensureUserAuthorized, async (req, res) => {
   const info = smsInfo(event, ticket);
   if (ticket.smsStatus === "sent") sendMessage(phone, info.text, "TIKEVENTZ");
   res.send({ ...info, sent: ticket.smsStatus === "sent" });
+});
+
+/**
+ * Sends the email with a ticket again, to the address it has or to a corrected one, which then becomes the ticket's.
+ * Same limits and access as sending the SMS again.
+ */
+router.post("/:id/tickets/:key/email", ensureUserAuthorized, async (req, res) => {
+  const event = await loadManagedEvent(req, res);
+  if (!event) return;
+  const ticket = await loadTicket(req, res, event);
+  if (!ticket) return;
+  if (!emailConfigured()) return res.status(409).send({ errorMessage: "Email is not set up on this server yet" });
+  const typed = req.body?.email;
+  const given = typed === undefined || typed === null || String(typed).trim() === "" ? null : validEmail(typed);
+  if (typed !== undefined && typed !== null && String(typed).trim() !== "" && !given) {
+    return res.status(400).send({ errorMessage: "That email address does not look right" });
+  }
+  const to = given || validEmail(ticket.buyer?.email);
+  if (!to) return res.status(400).send({ errorMessage: "This ticket has no email address. Enter one to send it to" });
+  const before = await ticketEmailInfo(ticket);
+  if (before.resends >= MAX_EMAIL_RESENDS) {
+    return res.status(409).send({ errorMessage: `This ticket's email has already been sent again ${MAX_EMAIL_RESENDS} times` });
+  }
+  if (given && given !== ticket.buyer?.email) {
+    ticket.buyer = { name: ticket.buyer?.name, email: given };
+    await ticket.save();
+  }
+  const phone = toInternational(ticket.phone ?? ticket.payment?.phone ?? phoneFromPayload(ticket.momoPayload));
+  await emailTickets(to, [ticket], event, { name: ticket.buyer?.name, phone, resend: true, by: new mongoose.Types.ObjectId(req.user!._id) });
+  res.send(await ticketEmailInfo(ticket));
 });
 
 function csvCell(value: any) {

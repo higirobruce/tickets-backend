@@ -11,7 +11,7 @@ import { userModel } from "../models/users";
 import mongoose from "mongoose";
 import crypto from "crypto";
 import { validPassword } from "../services/users";
-import { emailConfigured, sendPasswordResetEmail } from "../services/email";
+import { emailAdminsNewSignup, emailConfigured, emailPasswordReset, emailSignupReceived, validEmail } from "../services/email";
 import sendMessage from "../services/sms";
 import { webUrl } from "../services/tickets";
 import { AccountStatus, BLOCKED_MESSAGES, accountPhone, blockedReason, statusOf } from "../services/accounts";
@@ -56,12 +56,13 @@ async function createAccount(body: any, role: string, organiser?: string, status
   if (String(password).length < 6) {
     return { status: 400, body: { errorMessage: "Password must be at least 6 characters" } };
   }
+  if (!validEmail(email)) return { status: 400, body: { errorMessage: "Enter a valid email address" } };
   try {
     const salt = generateSalt();
     const user = await saveUser({
       lastName,
       firstName,
-      email: String(email).trim().toLowerCase(),
+      email: validEmail(email)!,
       salt,
       password: hashPassword(password, salt),
       phoneNumber,
@@ -182,7 +183,7 @@ router.post("/forgot", async (req, res) => {
     const token = crypto.randomBytes(32).toString("hex");
     user.reset = { hash: sha(token), expires: new Date(Date.now() + RESET_TTL_MS) };
     await user.save();
-    await sendPasswordResetEmail(user.email, `${webUrl()}/reset?token=${token}`);
+    await emailPasswordReset(user.email, `${webUrl()}/reset?token=${token}`, phone);
     return res.send({ ok: true, via: "email" });
   }
   res.send({ ok: true });
@@ -236,6 +237,11 @@ router.post("/login", async (req, res) => {
 router.post("/register", async (req, res) => {
   const result = await createAccount(req.body, "organiser", undefined, "pending");
   if (result.status !== 201) return res.status(result.status).send(result.body);
+  // Tell the organiser it arrived, and the admins that someone waits. Neither can fail the signup.
+  const account: any = result.body;
+  const phone = accountPhone(account);
+  void emailSignupReceived(account.email, account.organisation || "", phone);
+  void emailAdminsNewSignup({ organisation: account.organisation, firstName: account.firstName, lastName: account.lastName, email: account.email, phone });
   res.status(201).send({ loggedIn: false, message: BLOCKED_MESSAGES.pending });
 });
 

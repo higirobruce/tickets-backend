@@ -5,6 +5,7 @@ import sendMessage from "./sms";
 import { languageFor } from "./sms/routes";
 import { paymentRejectedText } from "./sms/templates";
 import { toInternational } from "./tickets";
+import { emailPaymentRejected, validEmail } from "./email";
 
 /** A transaction ID as it is stored and compared: no spaces, capitals. Null when it cannot be one. */
 export function normaliseTransactionId(value: unknown) {
@@ -58,5 +59,7 @@ export async function rejectPayment(refId: string, user: AuthUser, reason: unkno
   await paymentModel.updateOne({ _id: claimed._id }, { $unset: { claimedTransactionId: "" } });
   const phone = toInternational(claimed.phone);
   if (phone) sendMessage(phone, paymentRejectedText(languageFor(phone), claimed.transactionId ?? ""), "TIKEVENTZ");
+  const email = validEmail(claimed.buyer?.email);
+  if (email) void emailPaymentRejected(email, claimed.transactionId ?? "", phone);
   return result;
 }

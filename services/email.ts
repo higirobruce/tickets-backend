@@ -1,107 +1,131 @@
+import { emailModel, EmailStatuses } from "../models/emails";
+import { userModel } from "../models/users";
+import { routeFor } from "./sms/routes";
+import { queueEmail, emailConfigured } from "./outbox";
+import { activatedEmail, newSignupEmail, paymentRejectedEmail, resetEmail, signupReceivedEmail, ticketsEmail, EmailLanguage } from "./emailTemplates";
+import { ticketKey } from "./ticketCodes";
 import { webUrl } from "./tickets";
-import { ticketKey, ticketRef } from "./ticketCodes";
-import { formatDateTime } from "./format";
 
-/** Ticket emails go out only when SMTP is configured; otherwise delivery is SMS only. */
-export function emailConfigured() {
-  return Boolean(process.env.SMTP_HOST && process.env.EMAIL_FROM);
+export { emailConfigured };
+
+/** An organiser can ask for one ticket's email again this many times, so a typing slip never becomes a flood. */
+export const MAX_EMAIL_RESENDS = 5;
+
+/** The address trimmed and lowercased when it can be one, otherwise null. Not a delivery check: that is the mail server's. */
+export function validEmail(value: unknown): string | null {
+  const email = String(value ?? "").trim().toLowerCase();
+  if (!email || email.length > 254 || /\s/.test(email) || email.includes("..")) return null;
+  return /^[^@\s]+@[^@\s.]+(\.[^@\s.]+)*\.[^@\s.]{2,}$/.test(email) ? email : null;
 }
 
-let transporterPromise: Promise<any> | null = null;
-async function transporter() {
-  if (!transporterPromise) {
-    transporterPromise = import("nodemailer").then((nodemailer) =>
-      nodemailer.default.createTransport({
-        host: process.env.SMTP_HOST,
-        port: Number(process.env.SMTP_PORT || 587),
-        secure: process.env.SMTP_SECURE === "true",
-        auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined,
-      })
-    );
-  }
-  return transporterPromise;
+/** An address with most of its name hidden, for telling a buyer where their copy went: "j••••@gmail.com". */
+export function maskedEmail(email?: string | null) {
+  const clean = validEmail(email);
+  if (!clean) return undefined;
+  const [name, domain] = clean.split("@");
+  return `${name[0]}${"•".repeat(Math.min(4, Math.max(1, name.length - 1)))}@${domain}`;
 }
 
-function escape(text: any) {
-  return String(text ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
+/** Burundi (fr, rn) reads French; everyone else English. Without a phone, French like the SMS. */
+export function emailLanguage(phone?: string | null): EmailLanguage {
+  if (!phone) return "fr";
+  // The country's SMS route decides when there is one; a number from a country with no route reads English.
+  const lang = routeFor(phone)?.language ?? (String(phone).replace(/\D/g, "").startsWith("257") ? "fr" : "en");
+  return lang === "fr" || lang === "rn" ? "fr" : "en";
 }
 
-/** Password reset link. Resolves false when email is not configured or the send fails. */
-export async function sendPasswordResetEmail(to: string, link: string) {
-  if (!emailConfigured() || !to) return false;
+/** Queues an email and never throws: an email problem must not fail a purchase, a reset or an activation. */
+async function queue(message: Parameters<typeof queueEmail>[0]) {
+  if (!emailConfigured() || !message.to) return false;
   try {
-    const mailer = await transporter();
-    await mailer.sendMail({
-      from: process.env.EMAIL_FROM,
-      to,
-      subject: "Reset your TikEventz password",
-      text: `Open this link to choose a new password. It works once and expires in one hour.\n${link}`,
-      html: `<div style="font-family:Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;color:#2d0a3f">
-        <p>Open the link below to choose a new password. It works once and expires in one hour.</p>
-        <p><a href="${link}" style="background:#7b1fa2;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;display:inline-block">Choose a new password</a></p>
-        <p style="color:#4a4a6a;font-size:13px">If you did not ask for this, you can ignore the email.</p></div>`,
-    });
+    await queueEmail(message);
     return true;
   } catch (err) {
-    console.error(`Password reset email to ${to} failed:`, err);
+    console.error(`Could not queue the "${message.subject}" email to ${message.to}:`, err);
     return false;
   }
 }
 
-/** Tells an organiser their account has been activated. Resolves false when email is not configured or the send fails. */
-export async function sendAccountActiveEmail(to: string, link: string) {
-  if (!emailConfigured() || !to) return false;
-  try {
-    const mailer = await transporter();
-    await mailer.sendMail({
-      from: process.env.EMAIL_FROM,
-      to,
-      subject: "Your TikEventz account is active",
-      text: `Your account has been activated. You can now log in.\n${link}`,
-      html: `<div style="font-family:Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;color:#2d0a3f">
-        <p>Your account has been activated. You can now log in.</p>
-        <p><a href="${link}" style="background:#7b1fa2;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;display:inline-block">Log in</a></p></div>`,
-    });
-    return true;
-  } catch (err) {
-    console.error(`Activation email to ${to} failed:`, err);
-    return false;
-  }
+export interface TicketEmailOptions {
+  name?: string | null;
+  /** The language of the buyer's phone; the email follows it. */
+  phone?: string | null;
+  resend?: boolean;
+  by?: any;
 }
 
-/** Sends one ticket with its QR code inline. Resolves false when email is not configured or the send fails. */
-export async function sendTicketEmail(to: string, ticket: any, event: any | null) {
-  if (!emailConfigured() || !to) return false;
-  const link = `${webUrl()}/tickets/${ticketKey(ticket)}?showOnly=1`;
-  const ref = ticketRef(ticket);
-  const when = event?.date ? formatDateTime(event.date) : "";
-  const title = event?.title || "Your ticket";
-  const qr = typeof ticket.qrCode === "string" && ticket.qrCode.startsWith("data:image/png;base64,")
-    ? Buffer.from(ticket.qrCode.slice("data:image/png;base64,".length), "base64")
-    : null;
-  const html = `
-    <div style="font-family:Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;color:#2d0a3f">
-      <h1 style="font-size:22px;margin:0 0 8px">${escape(title)}</h1>
-      <p style="margin:0 0 16px;color:#4a4a6a">${escape(when)}${event?.location ? ` · ${escape(event.location)}` : ""}</p>
-      <p style="margin:0 0 16px">Ticket code <strong style="font-size:20px">${escape(ref)}</strong>
-         · ${escape(ticket.ticketPackage?.title || "")}</p>
-      ${qr ? `<p><img src="cid:ticket-qr" width="200" height="200" alt="Ticket QR code"></p>` : ""}
-      <p><a href="${link}" style="background:#7b1fa2;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;display:inline-block">Open your ticket</a></p>
-      <p style="color:#4a4a6a;font-size:13px">Show the QR code at the gate. A screenshot works too.</p>
-    </div>`;
-  try {
-    const mailer = await transporter();
-    await mailer.sendMail({
-      from: process.env.EMAIL_FROM,
-      to,
-      subject: `Your ticket ${ref} for ${title}`,
-      text: `${title}\n${when}\nTicket code ${ref} (${ticket.ticketPackage?.title || ""})\n${link}`,
-      html,
-      attachments: qr ? [{ filename: `ticket-${ref}.png`, content: qr, cid: "ticket-qr" }] : [],
-    });
-    return true;
-  } catch (err) {
-    console.error(`Ticket email to ${to} failed:`, err);
-    return false;
-  }
+/** One email for the tickets of an order, each with its QR code and its link. */
+export async function emailTickets(to: string, tickets: any[], event: any | null, options: TicketEmailOptions = {}) {
+  if (!tickets.length) return false;
+  const built = ticketsEmail({
+    tickets,
+    event,
+    name: options.name,
+    language: emailLanguage(options.phone),
+    linkFor: (ticket) => `${webUrl()}/tickets/${ticketKey(ticket)}?showOnly=1`,
+  });
+  return queue({ kind: "tickets", to, ...built, tickets: tickets.map((t) => t._id), resend: options.resend, by: options.by });
+}
+
+export async function emailPasswordReset(to: string, link: string, phone?: string | null) {
+  return queue({ kind: "reset", to, ...resetEmail(emailLanguage(phone), link), sensitive: true });
+}
+
+export async function emailAccountActive(to: string, link: string, phone?: string | null) {
+  return queue({ kind: "activated", to, ...activatedEmail(emailLanguage(phone), link) });
+}
+
+export async function emailSignupReceived(to: string, organisation: string, phone?: string | null) {
+  return queue({ kind: "signup", to, ...signupReceivedEmail(emailLanguage(phone), organisation) });
+}
+
+/** Tells every active admin with an email address that an organiser is waiting to be activated. */
+export async function emailAdminsNewSignup(account: { organisation?: string; firstName?: string; lastName?: string; email: string; phone?: string }) {
+  if (!emailConfigured()) return 0;
+  const admins = await userModel.find({ role: "admin", email: { $exists: true, $ne: "" }, status: { $nin: ["pending", "deactivated"] } }).select("email");
+  const name = [account.firstName, account.lastName].filter(Boolean).join(" ") || account.email;
+  const built = newSignupEmail({ organisation: account.organisation, name, email: account.email, phone: account.phone }, `${webUrl()}/admin/platform`);
+  let queued = 0;
+  for (const admin of admins) if (await queue({ kind: "signup-admin", to: admin.email, ...built })) queued++;
+  return queued;
+}
+
+export async function emailPaymentRejected(to: string, transactionId: string, phone?: string | null) {
+  return queue({ kind: "payment-rejected", to, ...paymentRejectedEmail(emailLanguage(phone), transactionId) });
+}
+
+export interface TicketEmailInfo {
+  /** Is email set up on this server at all? */
+  configured: boolean;
+  to?: string;
+  /** "off" (not set up), "none" (an address but nothing sent), "queued", "sent" or "failed". */
+  status: "off" | "none" | "queued" | "sent" | "failed";
+  sentAt?: Date;
+  attempts?: number;
+  /** Why it failed, in the mail server's words. */
+  error?: string;
+  /** The mail server said this address cannot receive mail. */
+  permanent?: boolean;
+  resends: number;
+  maxResends: number;
+}
+
+/** Did this ticket's email go out? For the organiser's ticket dialog. */
+export async function ticketEmailInfo(ticket: any): Promise<TicketEmailInfo> {
+  const configured = emailConfigured();
+  const to = validEmail(ticket.buyer?.email) ?? undefined;
+  const last: any = await emailModel.findOne({ kind: "tickets", tickets: ticket._id }).sort({ createdAt: -1 });
+  const resends = await emailModel.countDocuments({ kind: "tickets", tickets: ticket._id, resend: true });
+  const base = { configured, resends, maxResends: MAX_EMAIL_RESENDS };
+  if (!last) return { ...base, to, status: !configured ? "off" : "none" };
+  const status = last.status === EmailStatuses.sent ? "sent" : last.status === EmailStatuses.failed ? "failed" : "queued";
+  return {
+    ...base,
+    to: last.to,
+    status,
+    sentAt: last.sentAt,
+    attempts: last.attempts,
+    error: status === "failed" || (status === "queued" && last.attempts > 0) ? last.lastError || undefined : undefined,
+    permanent: last.permanent || undefined,
+  };
 }

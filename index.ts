@@ -9,6 +9,7 @@ import { fillMissingSlugs } from "./services/slugs";
 import { assignExistingStaff } from "./services/team";
 import { eventModel } from "./models/events";
 import { purgeOldBadgePhotos } from "./services/badgePhotos";
+import { emailConfigured, startOutbox } from "./services/outbox";
 
 const PORT = process.env.PORT || 8081;
 
@@ -64,6 +65,14 @@ db.once("open", () => {
   purgePhotos();
   setInterval(purgePhotos, 24 * 60 * 60 * 1000).unref();
 });
+
+// Emails wait in the outbox and go out in the background, with retries. Not started under tests.
+if (!process.env.VITEST) {
+  db.once("open", () => {
+    if (emailConfigured()) startOutbox();
+    else console.log("Email is not set up (SMTP_HOST and EMAIL_FROM), so no email will be sent.");
+  });
+}
 
 app.listen(PORT, () => {
   console.log(`⚡️[server]: Server is running at ${PORT}`);

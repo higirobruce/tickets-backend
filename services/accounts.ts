@@ -3,7 +3,7 @@ import sendMessage from "./sms";
 // Routing helpers come from ./sms/routes, not the index, because tests mock the index with only a default export.
 import { languageFor } from "./sms/routes";
 import { accountActiveText } from "./sms/templates";
-import { sendAccountActiveEmail } from "./email";
+import { emailAccountActive } from "./email";
 import { toInternational, webUrl } from "./tickets";
 
 /**
@@ -57,5 +57,5 @@ export function notifyActivated(account: any) {
   const link = `${webUrl()}/admin`;
   const phone = accountPhone(account);
   if (phone) sendMessage(phone, accountActiveText(languageFor(phone), link), "TIKEVENTZ");
-  void sendAccountActiveEmail(account.email, link);
+  void emailAccountActive(account.email, link, phone);
 }

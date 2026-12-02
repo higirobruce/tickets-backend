@@ -7,7 +7,7 @@ import sendMessage from "../services/sms";
 import { languageFor, routeFor, type Language } from "./sms/routes";
 import { ticketText } from "./sms/templates";
 import { formatDayTime } from "./format";
-import { emailConfigured, sendTicketEmail } from "./email";
+import { emailTickets, validEmail } from "./email";
 import { newTicketCode, ticketKey, ticketRef, type TicketName } from "./ticketCodes";
 
 const DUPLICATE_KEY = 11000;
@@ -83,7 +83,8 @@ export interface IssueOptions {
 
 /**
  * Creates `quantity` tickets, waits for every save, then sends one SMS per
- * ticket when there is a phone to send to. Returns the saved documents.
+ * ticket when there is a phone to send to, and one email with all of them when
+ * the buyer gave an address. Returns the saved documents.
  */
 export async function issueTickets(options: IssueOptions) {
   const quantity = Math.max(1, Math.floor(Number(options.quantity) || 1));
@@ -115,12 +116,9 @@ export async function issueTickets(options: IssueOptions) {
       sendMessage(phone, ticketSms(eventDoc, ticket, options.ticketPackage, language), "TIKEVENTZ");
     }
   }
-  const email = options.buyer?.email;
-  if (email && emailConfigured()) {
-    for (const ticket of saved) {
-      await sendTicketEmail(email, ticket, eventDoc);
-    }
-  }
+  // One email for the whole order. It goes through the outbox, so this never waits for a mail server.
+  const email = validEmail(options.buyer?.email);
+  if (email) await emailTickets(email, saved, eventDoc, { name: options.buyer?.name, phone });
 
   return saved;
 }

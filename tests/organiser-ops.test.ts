@@ -1,17 +1,18 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from "vitest";
 import sendMessage from "../services/sms";
-import { sendTicketEmail } from "../services/email";
+import { mailbox } from "./mailbox";
 import { api, registerOrganiser, registerAndLogin, eventBody, dbId } from "./helpers";
 import { ticketModel } from "../models/tickets";
 import { resetProviders } from "../services/providers/registry";
 
 vi.mock("../services/sms", () => ({ default: vi.fn() }));
-vi.mock("../services/email", () => ({ sendTicketEmail: vi.fn(async () => true), emailConfigured: () => true }));
+const mail = mailbox();
+beforeAll(() => mail.on());
+afterAll(() => mail.off());
 
 const smsMock = sendMessage as unknown as ReturnType<typeof vi.fn>;
-const emailMock = sendTicketEmail as unknown as ReturnType<typeof vi.fn>;
 const bearer = (t: string) => ({ Authorization: `Bearer ${t}` });
-beforeEach(() => { smsMock.mockReset(); emailMock.mockClear(); });
+beforeEach(() => { smsMock.mockReset(); mail.reset(); });
 
 async function organiserWithEvent(email = "owner@example.com", over: any = {}) {
   const owner = await registerOrganiser(email);
@@ -122,11 +123,11 @@ describe("email delivery", () => {
       delete process.env.PAYMENTS_MODE;
       resetProviders();
     }
-    expect(emailMock).toHaveBeenCalledTimes(1);
-    const [to, ticket, ev] = emailMock.mock.calls[0];
-    expect(to).toBe("aline@example.com");
-    expect(ticket.number).toBeTypeOf("number");
-    expect(ev.title).toBe(event.title);
+    await mail.flush();
+    const sent = mail.sent.filter((m) => m.subject.includes(event.title));
+    expect(sent).toHaveLength(1);
+    expect(sent[0].to).toBe("aline@example.com");
+    expect(sent[0].html).toContain(event.title);
     const saved = await ticketModel.findOne();
     expect(saved!.buyer!.email).toBe("aline@example.com");
   });

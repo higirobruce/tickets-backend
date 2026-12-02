@@ -1,31 +1,32 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from "vitest";
 import sendMessage from "../services/sms";
-import { sendPasswordResetEmail } from "../services/email";
+import { mailbox } from "./mailbox";
 import { api, registerAndLogin, registerOrganiser, eventBody, dbId } from "./helpers";
 import { userModel } from "../models/users";
 import { ticketModel } from "../models/tickets";
 
 vi.mock("../services/sms", () => ({ default: vi.fn() }));
-vi.mock("../services/email", () => ({
-  sendTicketEmail: vi.fn(async () => true),
-  sendPasswordResetEmail: vi.fn(async () => true),
-  emailConfigured: () => true,
-}));
+const mail = mailbox();
+beforeAll(() => mail.on());
+afterAll(() => mail.off());
 
 const smsMock = sendMessage as unknown as ReturnType<typeof vi.fn>;
-const resetMailMock = sendPasswordResetEmail as unknown as ReturnType<typeof vi.fn>;
+/** The first link in the text of the email sent to this address. */
+const linkIn = (to: string, subject: RegExp) => mail.sent.find((m) => m.to === to && subject.test(m.subject))?.text.match(/https?:\/\/\S+/)?.[0] as string;
 const bearer = (t: string) => ({ Authorization: `Bearer ${t}` });
-beforeEach(() => { smsMock.mockReset(); resetMailMock.mockClear(); });
+beforeEach(() => { smsMock.mockReset(); mail.reset(); });
 
 describe("password reset", () => {
   it("emails a reset link and the link sets a new password once", async () => {
     await registerOrganiser("owner@example.com");
+    await mail.flush();
+    mail.reset(); // the signup emails are not what this checks
     const ask = await api().post("/users/forgot").send({ email: "owner@example.com" });
     expect(ask.status).toBe(200);
-    expect(resetMailMock).toHaveBeenCalledTimes(1);
-    const [to, link] = resetMailMock.mock.calls[0];
-    expect(to).toBe("owner@example.com");
-    const token = new URL(link).searchParams.get("token");
+    await mail.flush();
+    expect(mail.sent).toHaveLength(1);
+    expect(mail.sent[0].to).toBe("owner@example.com");
+    const token = new URL(linkIn("owner@example.com", /password|mot de passe/i)).searchParams.get("token");
     expect(token).toBeTruthy();
 
     const bad = await api().post("/users/reset").send({ token, password: "short" });
@@ -56,7 +57,8 @@ describe("password reset", () => {
   it("never reveals whether an email exists", async () => {
     const res = await api().post("/users/forgot").send({ email: "nobody@example.com" });
     expect(res.status).toBe(200);
-    expect(resetMailMock).not.toHaveBeenCalled();
+    await mail.flush();
+    expect(mail.sent).toHaveLength(0);
   });
 
   it("a logged-in user can change their password with the current one", async () => {

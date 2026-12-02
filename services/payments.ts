@@ -11,6 +11,7 @@ import type { StatusResult } from "./providers/types";
 import { ownerIsActive } from "./accounts";
 import { closedReason } from "./eventTiming";
 import { normaliseTransactionId } from "./merchant";
+import { emailConfigured, maskedEmail, validEmail } from "./email";
 
 export const STALE_PENDING_MINUTES = 30;
 /** An ISSUING record untouched this long is assumed orphaned by a crash and may be reclaimed. */
@@ -141,7 +142,13 @@ async function verifyStale(payment: any, verifyCutoff: Date) {
 
 export async function successfulResponse(payment: any) {
   const tickets = await ticketModel.find({ _id: { $in: payment.tickets || [] } });
-  return { ...(payment.momoPayload || {}), status: "SUCCESSFUL", tickets, sentTo: maskedPhone(payment.ticketPhone ?? payment.phone) };
+  return { ...(payment.momoPayload || {}), status: "SUCCESSFUL", tickets, sentTo: maskedPhone(payment.ticketPhone ?? payment.phone), ...emailedTo(payment.buyer) };
+}
+
+/** Where the buyer's email copy went, hidden the same way as the phone; nothing when no email will be sent. */
+function emailedTo(buyer?: { email?: string | null } | null) {
+  const to = emailConfigured() ? maskedEmail(buyer?.email) : undefined;
+  return to ? { emailedTo: to } : {};
 }
 
 /** A phone number with its middle hidden, for telling a buyer where their tickets went: "+257 79••••11". */
@@ -222,7 +229,7 @@ export async function settlePayment(payment: any, result: StatusResult): Promise
     claimed.providerRef = result.providerRef;
     claimed.issueError = undefined;
     await claimed.save();
-    return { code: 200, body: { ...raw, status: "SUCCESSFUL", tickets, sentTo: maskedPhone(claimed.ticketPhone ?? claimed.phone) } };
+    return { code: 200, body: { ...raw, status: "SUCCESSFUL", tickets, sentTo: maskedPhone(claimed.ticketPhone ?? claimed.phone), ...emailedTo(claimed.buyer) } };
   } catch (err) {
     await paymentModel.updateOne({ refId }, { $set: { status: PaymentStatuses.pending, issueError: `${err}` } });
     return { code: 500, body: { errorMessage: `Payment succeeded but ticket issue failed: ${err}`, refId } };
@@ -313,6 +320,12 @@ export async function startPayment(r: StartRequest): Promise<{ code: number; bod
   }
 
   // The tickets may go to someone else's phone: the one that pays is only asked to pay.
+  // The address for the buyer's copy: checked here too, since a form can be bypassed and a bad one would fail silently.
+  let buyerEmail: string | undefined;
+  if (r.buyer?.email !== undefined && r.buyer?.email !== null && String(r.buyer.email).trim() !== "") {
+    buyerEmail = validEmail(r.buyer.email) ?? undefined;
+    if (!buyerEmail) return badRequest("That email address does not look right.");
+  }
   let ticketPhone: string | undefined;
   if (r.ticketPhone !== undefined && r.ticketPhone !== null && r.ticketPhone !== "") {
     if (!provider.phone || typeof r.ticketPhone !== "string" || !new RegExp(provider.phone.pattern).test(r.ticketPhone)) {
@@ -364,7 +377,7 @@ export async function startPayment(r: StartRequest): Promise<{ code: number; bod
       ticketPackage: pkg,
       quantity,
       reserved: typeof pkg.capacity === "number",
-      buyer: r.buyer ? { name: r.buyer.name, email: r.buyer.email } : undefined,
+      buyer: r.buyer ? { name: r.buyer.name, email: buyerEmail } : undefined,
       payload: { description },
       ...(transactionId ? { transactionId, claimedTransactionId: transactionId, direct: Boolean(r.direct) } : {}),
     });

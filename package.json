@@ -8,7 +8,8 @@
     "start": "node dist/index.js",
     "dev": "concurrently \"npx tsc --watch\" \"nodemon -q dist/index.js\"",
     "test": "vitest run",
-    "sms:test": "npx tsc && node dist/scripts/test-sms.js"
+    "sms:test": "npx tsc && node dist/scripts/test-sms.js",
+    "email:test": "npx tsc && node dist/scripts/test-email.js"
   },
   "author": "",
   "license": "ISC",
