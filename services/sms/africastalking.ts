@@ -41,8 +41,13 @@ export function africasTalking(config: AfricasTalkingConfig) {
     }
 
     try {
-      const res = await sms.send({ to: plusNumber(to), message, from: config.senderId || from || "TIKEVENTZ" });
+      // A sender ID goes out only when this route has one set (and approved); an unregistered one is refused as InvalidSenderId.
+      const params: any = { to: plusNumber(to), message };
+      if (config.senderId) params.from = config.senderId;
+      const res = await sms.send(params);
       console.log("SMS sent", JSON.stringify(res));
+      const data = res?.SMSMessageData;
+      if (data && !data.Recipients?.length) console.error(`SMS to ${to} refused by Africa's Talking: ${data.Message || "no reason given"}`);
     } catch (err) {
       console.error(`SMS to ${to} failed:`, err);
       if (config.fallbackNumber) {

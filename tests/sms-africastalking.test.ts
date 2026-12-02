@@ -8,18 +8,26 @@ describe("africa's talking sender", () => {
     expect(plusNumber("+257 79 111 111")).toBe("+25779111111");
   });
 
-  it("sends to the number with the +, from the sender id", async () => {
+  async function sendWith(senderId: string | undefined, caller?: string) {
     const sent: any[] = [];
-    const send = africasTalking({ username: "sandbox", apiKey: "k", senderId: "TIKEVENTZ", credentialEnv: "x" });
+    const send = africasTalking({ username: "sandbox", apiKey: "k", senderId, credentialEnv: "x" });
     // The library client is built on first send; swap in a recorder through its own module.
     const lib = require("africastalking");
     const original = lib;
     require.cache[require.resolve("africastalking")]!.exports = () => ({ SMS: { send: async (p: any) => { sent.push(p); return { SMSMessageData: { Recipients: [] } }; } } });
     try {
-      await send("25779111111", "hello");
+      await send("25779111111", "hello", caller);
     } finally {
       require.cache[require.resolve("africastalking")]!.exports = original;
     }
-    expect(sent).toEqual([{ to: "+25779111111", message: "hello", from: "TIKEVENTZ" }]);
+    return sent;
+  }
+
+  it("sends to the number with the +, from the route's own sender id", async () => {
+    expect(await sendWith("TIKEVENTZ", "OTHER")).toEqual([{ to: "+25779111111", message: "hello", from: "TIKEVENTZ" }]);
+  });
+
+  it("sends no sender id when the route has none, whatever the caller asks for", async () => {
+    expect(await sendWith(undefined, "TIKEVENTZ")).toEqual([{ to: "+25779111111", message: "hello" }]);
   });
 });

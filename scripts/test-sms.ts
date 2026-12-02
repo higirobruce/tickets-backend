@@ -38,7 +38,7 @@ async function main() {
   const prefix = route.countryCode === "257" && !process.env.SMS_ROUTES ? "SMS_" : `SMS_${route.countryCode}_`;
   const user = process.env[prefix === "SMS_" ? "SMS_API_USERNAME" : `${prefix}USERNAME`];
   const provider = (process.env[`${prefix}PROVIDER`] || "africastalking").toLowerCase();
-  console.log(`Route ${route.countryCode}: provider ${provider}, username ${user || "(not set)"}, sender ${route.senderId || "TIKEVENTZ (default)"}`);
+  console.log(`Route ${route.countryCode}: provider ${provider}, username ${user || "(not set)"}, sender ${route.senderId || "Africa's Talking default (none set)"}`);
   if (provider === "africastalking" && user === "sandbox") console.log("Sandbox account: the message shows in the Africa's Talking simulator, not on a real phone.");
   console.log(`Sending to ${to}: ${text}\n`);
 
@@ -62,7 +62,11 @@ async function main() {
 
   try {
     const recipient = JSON.parse(sent.slice("SMS sent ".length))?.SMSMessageData?.Recipients?.[0];
-    if (!recipient) return fail(`\nResult: Africa's Talking answered without a recipient: ${sent}`);
+    if (!recipient) {
+      const why = JSON.parse(sent.slice("SMS sent ".length))?.SMSMessageData?.Message;
+      const hint = why === "InvalidSenderId" ? " Leave the route's SENDER_ID empty, or use one Africa's Talking has approved for this country." : "";
+      return fail(`\nResult: REJECTED by Africa's Talking: ${why || "no reason given"}.${hint}`);
+    }
     const ok = recipient.status === "Success" || recipient.statusCode === 101;
     console.log(`\nResult: ${ok ? "ACCEPTED" : "REJECTED"} by Africa's Talking. Status: ${recipient.status} (${recipient.statusCode}), cost: ${recipient.cost ?? "n/a"}`);
     if (!ok) process.exit(1);
