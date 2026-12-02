@@ -181,4 +181,21 @@ describe("sending a ticket's SMS again", () => {
     expect(res.body).toMatchObject({ sent: false, status: "unrouted" });
     expect(smsMock).not.toHaveBeenCalled();
   });
+
+  it("lists the countries it can send to, so the form offers only those, and sends to a Rwandan number", async () => {
+    const w = await world();
+    const ticket = await bought(w);
+    Object.assign(process.env, { SMS_ROUTES: "257,250", SMS_257_PROVIDER: "log", SMS_250_PROVIDER: "log" });
+    resetSmsRoutes();
+    try {
+      const info = (await api().get(`/events/${w.event._id}/tickets/${ticket.code}/sms`).set(bearer(w.owner.token))).body;
+      expect(info.countries).toEqual(["257", "250"]);
+      const res = await resend(w, ticket, w.owner.token, { phone: "250788123456" });
+      expect(res.body).toMatchObject({ to: "+250788123456", sent: true, language: "rw" });
+      expect(smsMock.mock.calls[0][0]).toBe("+250788123456");
+    } finally {
+      delete process.env.SMS_ROUTES;
+      resetSmsRoutes();
+    }
+  });
 });

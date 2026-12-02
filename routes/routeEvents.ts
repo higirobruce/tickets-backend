@@ -9,7 +9,7 @@ import eventBadges from "./routeEventBadges";
 import { eventDashboard, eventTickets, scannedByPackage, withScanned } from "../services/dashboard";
 import { mergePackages, publicEvent } from "../services/events";
 import { issueTickets, phoneFromPayload, ticketLink, ticketSms, toInternational } from "../services/tickets";
-import { languageFor, routeFor } from "../services/sms/routes";
+import { languageFor, routeFor, smsRoutes } from "../services/sms/routes";
 import { smsSize } from "../services/sms/templates";
 import { ticketQuery, ticketRef } from "../services/ticketCodes";
 import { inactiveOwners, ownerIsActive } from "../services/accounts";
@@ -131,6 +131,8 @@ function smsInfo(event: any, ticket: any) {
     package: ticket.ticketPackage?.title,
     link: ticketLink(ticket),
     qrCode: ticket.qrCode,
+    /** Country codes this server can send SMS to, for the resend form's country choice. */
+    countries: smsRoutes().map((r) => r.countryCode),
     resends: ticket.smsResends?.length || 0,
     lastResend: ticket.smsResends?.at(-1)?.at,
   };
