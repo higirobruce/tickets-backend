@@ -6,7 +6,7 @@ import sendMessage from "../services/sms";
 // Routing helpers come from ./sms/routes, not the index, because tests mock the index with only a default export.
 import { languageFor, routeFor, type Language } from "./sms/routes";
 import { ticketText } from "./sms/templates";
-import { formatDay } from "./format";
+import { formatDayTime } from "./format";
 import { emailConfigured, sendTicketEmail } from "./email";
 import { newTicketCode, ticketKey, ticketRef, type TicketName } from "./ticketCodes";
 
@@ -44,14 +44,13 @@ const newTicketNumber = () => crypto.randomInt(1_000_000_000, 2 ** 47);
 
 /** The SMS a buyer gets for a ticket: a short template with the event, category, day, place and their own link. */
 export function ticketSms(event: { title?: string; date?: any; location?: string } | null | undefined, ticket: TicketName, ticketPackage: any, language: Language = "fr") {
-  return ticketText(language, {
+  return ticketText({
     eventTitle: event?.title,
     ref: ticketRef(ticket),
     link: ticketLink(ticket),
     packageTitle: ticketPackage?.title,
-    price: ticketPackage?.price,
-    currency: ticketPackage?.currency,
-    day: event?.date ? formatDay(event.date, language === "fr" || language === "rn" ? "fr-FR" : "en-GB") : undefined,
+    // Only the date wording follows the buyer's language.
+    day: event?.date ? formatDayTime(event.date, language === "fr" || language === "rn" ? "fr-FR" : "en-GB") : undefined,
     venue: event?.location,
   });
 }

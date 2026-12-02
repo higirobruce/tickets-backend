@@ -26,7 +26,7 @@ describe("previewing a ticket's SMS", () => {
     const w = await world();
     const res = await w.preview(w.owner.token);
     expect(res.status).toBe(200);
-    expect(res.body.text).toMatch(/^Billet confirmé: Buja Fest 2025\nBillet: [0-9A-Z]{4}-[0-9A-Z]{4}\nCatégorie: VIP\n.+, Tanganyika Resort\nQR: web\.test\/t\/[0-9A-Z]{8}\nMontrez ce QR\. Ne partagez pas\.$/);
+    expect(res.body.text).toMatch(/^Buja Fest 2025\nVIP\n[0-9A-Z]{4}-[0-9A-Z]{4}\n.+, \d\d:\d\d\nTanganyika Resort\nweb\.test\/t\/[0-9A-Z]{8}$/);
     expect(res.body.text).toContain(`web.test/t/${w.ticket.code}`);
     expect(res.body).toMatchObject({ to: "+25779000111", language: "fr", messages: 1, unicode: false, perMessage: 160, ticket: `${w.ticket.code.slice(0, 4)}-${w.ticket.code.slice(4)}`, package: "VIP", link: `web.test/t/${w.ticket.code}` });
     expect(res.body.characters).toBeLessThanOrEqual(160);
@@ -62,7 +62,7 @@ describe("previewing a ticket's SMS", () => {
     process.env = env;
     resetSmsRoutes();
     expect(en).toMatchObject({ language: "en", status: "sent", to: "+14155550123" });
-    expect(en.text).toMatch(/^Buja Fest 2025 ticket confirmed\nTicket: /);
+    expect(en.text).toMatch(/^Buja Fest 2025\nVIP\n[0-9A-Z]{4}-[0-9A-Z]{4}\n[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}, \d\d:\d\d\n/);
     const [free]: any = await issueTickets({ quantity: 1, event: w.doc._id, ticketPackage: w.doc.packages[0].toObject(), complimentary: true });
     const none = (await w.preview(w.owner.token, free.code)).body;
     expect(none).toMatchObject({ status: "none", language: "fr" });
@@ -75,7 +75,7 @@ describe("previewing a ticket's SMS", () => {
     await ticketModel.create({ number: 10000001, qrCode: "x", event: dbId(w.event._id), ticketPackage: { title: "VIP", price: 5000 }, payment: { phone: "25779000333" } });
     const res = await w.preview(w.owner.token, "10000001");
     expect(res.status).toBe(200);
-    expect(res.body.text).toContain("Billet: 10000001");
+    expect(res.body.text).toContain("\n10000001\n");
     expect(res.body.text).toContain("web.test/t/10000001");
   });
 

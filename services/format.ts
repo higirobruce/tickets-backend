@@ -22,3 +22,11 @@ export function formatDay(value: any, locale = "en-GB") {
   if (isNaN(d.getTime())) return "";
   return d.toLocaleString(locale, { timeZone: TZ, weekday: "short", day: "numeric", month: "short" }).replace(",", "");
 }
+
+/** "Wed 2 Dec, 18:00" (or "mer. 2 déc., 18:00" in French) in the event timezone, for short messages. */
+export function formatDayTime(value: any, locale = "en-GB") {
+  const d = new Date(value);
+  if (isNaN(d.getTime())) return "";
+  const time = new Intl.DateTimeFormat(locale, { timeZone: TZ, hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
+  return `${formatDay(value, locale)}, ${time}`;
+}

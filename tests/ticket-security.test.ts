@@ -50,7 +50,7 @@ describe("ticket codes", () => {
     expect(ticket.code).toHaveLength(8);
     const [, message] = smsMock.mock.calls[0];
     expect(message).toContain(ticketRef(ticket));
-    expect(message).toContain(`QR: web.test/t/${ticket.code}`);
+    expect(message).toContain(`\nweb.test/t/${ticket.code}`);
     expect(message).not.toContain(String(ticket.number));
     // Messages sent before the short link carry the old one, which keeps working
     const link = await api().get(`/tickets/validate/${ticket.code}?showOnly=1`);

@@ -6,9 +6,7 @@ export interface TicketTextParams {
   ref: string;
   link: string;
   packageTitle?: string;
-  price?: number;
-  currency?: string;
-  /** The event's day and place, already as short text. */
+  /** The event's day and start time, already as short text. */
   day?: string;
   venue?: string;
 }
@@ -20,27 +18,12 @@ export function clip(text: string | undefined, max: number) {
 }
 
 /**
- * Ticket SMS body per language. Burundi (fr, rn) and English buyers get the same short layout with a link
- * to their own ticket; `rw` is the original text byte-for-byte.
+ * The ticket SMS: only what the holder needs, one item to a line and no wording around it, so it reads the
+ * same in every language and always fits one SMS (at most about 145 characters). The link opens the ticket
+ * with its QR code. Only basic characters, since one other makes the whole message Unicode (70 per SMS).
  */
-export function ticketText(lang: Language, p: TicketTextParams): string {
-  const currency = p.currency || "BIF";
-  const pkg = p.packageTitle ?? "";
-  const event = clip(p.eventTitle, 32);
-  const where = [p.day, clip(p.venue, 28)].filter(Boolean).join(", ");
-  if (lang === "en") {
-    return [`${event} ticket confirmed`, `Ticket: ${p.ref}`, `Category: ${clip(pkg, 16)}`, where, `QR: ${p.link}`, "Show at gate. Don't share."].filter(Boolean).join("\n");
-  }
-  if (lang === "fr" || lang === "rn") {
-    // Kirundi has no template yet; Burundi buyers read French. Only characters a basic SMS can hold.
-    return [`Billet confirmé: ${event}`, `Billet: ${p.ref}`, `Catégorie: ${clip(pkg, 16)}`, where, `QR: ${p.link}`, "Montrez ce QR. Ne partagez pas."].filter(Boolean).join("\n");
-  }
-  if (lang === "rw") {
-    const greeting = p.eventTitle ? `Ikaze mu gitaramo ${p.eventTitle}.` : "Ikaze.";
-    const price = p.price != null ? ` - igura ${p.price} ${currency}` : "";
-    return `${greeting} Itike yanyu ${p.ref} mwayibona aha ${p.link}. Mwaguze ${pkg} ticket${price}`;
-  }
-  return ticketText("en", p);
+export function ticketText(p: TicketTextParams): string {
+  return [clip(p.eventTitle, 40), clip(p.packageTitle, 20), p.ref, p.day, clip(p.venue, 28), p.link].filter(Boolean).join("\n");
 }
 
 // What a basic (GSM 03.38) SMS can hold; one character outside it makes the whole message Unicode.

@@ -19,24 +19,24 @@ describe("sms routing", () => {
     expect(languageFor("+25768191919")).toBe("fr");
     expect(languageFor("+250788123456")).toBe("rw");
   });
-  it("templates: rw unchanged, fr for Burundi, rn falls back to fr, en as the short layout", () => {
-    const p = { eventTitle: "Bujumbura Live", ref: "K7QM-3FXD", link: "tikeventz.com/t/K7QM3FXD", packageTitle: "VIP", price: 7000, currency: "BIF", day: "Wed 2 Dec", venue: "Tanganyika Resort" };
-    expect(ticketText("rw", p)).toBe("Ikaze mu gitaramo Bujumbura Live. Itike yanyu K7QM-3FXD mwayibona aha tikeventz.com/t/K7QM3FXD. Mwaguze VIP ticket - igura 7000 BIF");
-    expect(ticketText("en", p)).toBe("Bujumbura Live ticket confirmed\nTicket: K7QM-3FXD\nCategory: VIP\nWed 2 Dec, Tanganyika Resort\nQR: tikeventz.com/t/K7QM3FXD\nShow at gate. Don't share.");
-    expect(ticketText("fr", { ...p, day: "mer. 2 déc." })).toBe("Billet confirmé: Bujumbura Live\nBillet: K7QM-3FXD\nCatégorie: VIP\nmer. 2 déc., Tanganyika Resort\nQR: tikeventz.com/t/K7QM3FXD\nMontrez ce QR. Ne partagez pas.");
-    expect(ticketText("rn", p)).toBe(ticketText("fr", p));
+  it("the ticket text is the details only, one to a line, the same in every language", () => {
+    const p = { eventTitle: "Bujumbura Live", ref: "K7QM-3FXD", link: "tikeventz.com/t/K7QM3FXD", packageTitle: "VIP", day: "Wed 2 Dec, 18:00", venue: "Tanganyika Resort" };
+    expect(ticketText(p)).toBe("Bujumbura Live\nVIP\nK7QM-3FXD\nWed 2 Dec, 18:00\nTanganyika Resort\ntikeventz.com/t/K7QM3FXD");
+    // what is missing is left out, with no empty line
+    expect(ticketText({ ...p, packageTitle: undefined, venue: "" })).toBe("Bujumbura Live\nK7QM-3FXD\nWed 2 Dec, 18:00\ntikeventz.com/t/K7QM3FXD");
   });
-  it("the short layout stays within one SMS for ordinary names, and long names are cut", () => {
-    const p = { eventTitle: "Buja Fest 2025", ref: "K7QM-3FXD", link: "tikeventz.com/t/K7QM3FXD", packageTitle: "VIP", day: "Wed 2 Dec", venue: "Tanganyika Resort" };
-    for (const lang of ["en", "fr"] as const) {
-      const size = smsSize(ticketText(lang, { ...p, day: lang === "fr" ? "mer. 2 déc." : p.day }));
-      expect(size).toMatchObject({ unicode: false, messages: 1 });
-      expect(size.characters).toBeLessThanOrEqual(160);
-    }
-    const long = ticketText("en", { ...p, eventTitle: "A very long festival name that goes on and on and on", venue: "An enormous venue with a very long name indeed" });
-    expect(long).toContain("A very long festival name that..");
+  it("the ticket text is always one basic SMS, and long names are cut", () => {
+    const p = { eventTitle: "Buja Fest 2025", ref: "K7QM-3FXD", link: "tikeventz.com/t/K7QM3FXD", packageTitle: "VIP", day: "mer. 2 déc., 18:00", venue: "Tanganyika Resort" };
+    const size = smsSize(ticketText(p));
+    expect(size).toMatchObject({ unicode: false, messages: 1 });
+    const long = ticketText({ ...p, eventTitle: "A very long festival name that goes on and on and on and on", packageTitle: "Premium front row with a very long name", venue: "An enormous venue with a very long name indeed" });
+    expect(long).toContain("A very long festival name that goes on..");
+    expect(long).toContain("Premium front row..");
     expect(long).toContain("An enormous venue with a v..");
     expect(long).toContain("tikeventz.com/t/K7QM3FXD"); // the link is never cut
+    // the longest it can be still fits, with a Miss Burundi sized title and a French date
+    expect(smsSize(long)).toMatchObject({ unicode: false, messages: 1 });
+    expect(smsSize(long).characters).toBeLessThanOrEqual(160);
     expect(clip("  spaced   out  ", 20)).toBe("spaced out");
   });
   it("counts characters and messages the way phones do", () => {
@@ -63,7 +63,7 @@ describe("sms routing", () => {
     const event = await seedEvent({ title: "Bujumbura Live" });
     const [t]: any = await issueTickets({ quantity: 1, event: event._id, ticketPackage: event.packages[0], phone: "25768191919" });
     expect(t.smsStatus).toBe("sent");
-    expect(log).toHaveBeenCalledWith(expect.stringContaining("Billet confirmé: Bujumbura Live"));
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("Bujumbura Live\n"));
     log.mockRestore();
   });
 });

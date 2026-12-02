@@ -101,7 +101,7 @@ describe("MoMo payment flow", () => {
     expect(to).toBe("+250788123456");
     expect(message).toContain("Rubavu Beach Party");
     expect(message).not.toContain("NZAKINGURA");
-    expect(message).toMatch(/QR: web\.test\/t\/[0-9A-Z]{8}\b/);
+    expect(message).toMatch(/\nweb\.test\/t\/[0-9A-Z]{8}$/);
   });
 
   it("a pending status issues nothing", async () => {
