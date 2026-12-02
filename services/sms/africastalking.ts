@@ -8,6 +8,12 @@ export interface AfricasTalkingConfig {
   credentialEnv: string;
 }
 
+/** The Africa's Talking library refuses numbers without the leading "+". */
+export function plusNumber(to: string): string {
+  const digits = String(to).replace(/\D/g, "");
+  return `+${digits}`;
+}
+
 /**
  * Builds a send function for one route. The Africa's Talking client is
  * created on first send, so a missing key never crashes boot or route setup.
@@ -35,12 +41,12 @@ export function africasTalking(config: AfricasTalkingConfig) {
     }
 
     try {
-      const res = await sms.send({ to, message, from: config.senderId || from || "TIKEVENTZ" });
+      const res = await sms.send({ to: plusNumber(to), message, from: config.senderId || from || "TIKEVENTZ" });
       console.log("SMS sent", JSON.stringify(res));
     } catch (err) {
       console.error(`SMS to ${to} failed:`, err);
       if (config.fallbackNumber) {
-        sms.send({ to: config.fallbackNumber, message: `Sending sms failed for ${to}` }).catch(() => {});
+        sms.send({ to: plusNumber(config.fallbackNumber), message: `Sending sms failed for ${to}` }).catch(() => {});
       }
     }
   };
