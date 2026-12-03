@@ -42,37 +42,13 @@ async function main() {
   if (provider === "africastalking" && user === "sandbox") console.log("Sandbox account: the message shows in the Africa's Talking simulator, not on a real phone.");
   console.log(`Sending to ${to}: ${text}\n`);
 
-  // The route's send() reports through the console and never throws, so read what it prints.
-  const lines: string[] = [];
-  const { log, error } = console;
-  console.log = (...args: unknown[]) => { lines.push(args.map(String).join(" ")); log(...args); };
-  console.error = (...args: unknown[]) => { lines.push(args.map(String).join(" ")); error(...args); };
-  try {
-    await route.send(to, text, "TIKEVENTZ");
-  } finally {
-    console.log = log;
-    console.error = error;
+  const result = await route.send(to, text, "TIKEVENTZ");
+  if (provider === "log") return console.log("\nResult: printed only (log provider). Nothing was sent.");
+  if (!result?.accepted) {
+    const hint = result?.reason === "InvalidSenderId" ? " Leave the route's SENDER_ID empty, or use one Africa's Talking has approved for this country." : "";
+    return fail(`\nResult: NOT SENT. ${result?.reason || "See the error above"}.${hint}`);
   }
-
-  const logged = lines.find((l) => l.startsWith("SMS[log]"));
-  if (logged) return log("\nResult: printed only (log provider). Nothing was sent.");
-
-  const sent = lines.find((l) => l.startsWith("SMS sent "));
-  if (!sent) return fail("\nResult: NOT SENT. See the error above.");
-
-  try {
-    const recipient = JSON.parse(sent.slice("SMS sent ".length))?.SMSMessageData?.Recipients?.[0];
-    if (!recipient) {
-      const why = JSON.parse(sent.slice("SMS sent ".length))?.SMSMessageData?.Message;
-      const hint = why === "InvalidSenderId" ? " Leave the route's SENDER_ID empty, or use one Africa's Talking has approved for this country." : "";
-      return fail(`\nResult: REJECTED by Africa's Talking: ${why || "no reason given"}.${hint}`);
-    }
-    const ok = recipient.status === "Success" || recipient.statusCode === 101;
-    console.log(`\nResult: ${ok ? "ACCEPTED" : "REJECTED"} by Africa's Talking. Status: ${recipient.status} (${recipient.statusCode}), cost: ${recipient.cost ?? "n/a"}`);
-    if (!ok) process.exit(1);
-  } catch {
-    console.log("\nResult: sent, but the answer could not be read.");
-  }
+  console.log("\nResult: ACCEPTED by Africa's Talking. The line above shows its status and cost.");
 }
 
 main().catch((err) => fail(`Failed: ${err?.message || err}`));

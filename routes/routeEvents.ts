@@ -165,7 +165,8 @@ export const MAX_SMS_RESENDS = 5;
 
 /**
  * Sends a ticket's SMS again: to the number it has, or to a new one when the first was wrong. From then on
- * that number is the ticket's. Only the organiser of the event and admins can.
+ * that number is the ticket's. Only the organiser of the event and admins can. The answer waits for the SMS
+ * service, so `sent` is true only when it took the message.
  */
 router.post("/:id/tickets/:key/sms", ensureUserAuthorized, async (req, res) => {
   const event = await loadManagedEvent(req, res);
@@ -186,8 +187,15 @@ router.post("/:id/tickets/:key/sms", ensureUserAuthorized, async (req, res) => {
   ticket.smsResends = [...(ticket.smsResends || []), { at: new Date(), by: new mongoose.Types.ObjectId(req.user!._id), to: ticket.phone }];
   await ticket.save();
   const info = smsInfo(event, ticket);
-  if (ticket.smsStatus === "sent") sendMessage(phone, info.text, "TIKEVENTZ", { ticket: ticket._id });
-  res.send({ ...info, sent: ticket.smsStatus === "sent" });
+  const result = ticket.smsStatus === "sent" ? await sendMessage(phone, info.text, "TIKEVENTZ", { ticket: ticket._id }) : undefined;
+  const refused = result?.accepted === false;
+  res.send({
+    ...info,
+    sent: ticket.smsStatus === "sent" && !refused,
+    reason: refused ? result?.reason : undefined,
+    delivery: await ticketDelivery(ticket),
+    reports: reportsConfigured(),
+  });
 });
 
 /**

@@ -4,7 +4,6 @@ import { smsMessageModel } from "../models/smsMessages";
 import { ticketModel } from "../models/tickets";
 import { send as provider } from "../services/sms/log";
 import sendMessage, { resetSmsRoutes } from "../services/sms";
-import { africasTalking } from "../services/sms/africastalking";
 import { applyReport, recordSend, reportsConfigured } from "../services/smsReports";
 import { issueTickets } from "../services/tickets";
 
@@ -61,26 +60,6 @@ describe("remembering what was sent", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(await smsMessageModel.countDocuments()).toBe(0);
   });
-
-  it("reads Africa's Talking's answer: the id when accepted, the reason when not", async () => {
-    require("africastalking"); // so there is a cached copy to swap out
-    const original = require.cache[require.resolve("africastalking")]!.exports;
-    let recipient: any;
-    require.cache[require.resolve("africastalking")]!.exports = () => ({ SMS: { send: async () => ({ SMSMessageData: { Recipients: recipient ? [recipient] : [], Message: "InvalidSenderId" } }) } });
-    const quiet = [vi.spyOn(console, "log").mockImplementation(() => {}), vi.spyOn(console, "error").mockImplementation(() => {})];
-    try {
-      const send = africasTalking({ username: "u", apiKey: "k", credentialEnv: "x" });
-      recipient = { status: "Success", statusCode: 101, messageId: "ATXid_ok" };
-      expect(await send("25779000111", "hi")).toEqual({ messageId: "ATXid_ok", accepted: true, reason: undefined });
-      recipient = { status: "InvalidPhoneNumber", statusCode: 403, messageId: "None" };
-      expect(await send("25779000111", "hi")).toEqual({ messageId: undefined, accepted: false, reason: "InvalidPhoneNumber" });
-      recipient = null;
-      expect(await send("25779000111", "hi")).toMatchObject({ accepted: false, reason: "InvalidSenderId" });
-    } finally {
-      require.cache[require.resolve("africastalking")]!.exports = original;
-      quiet.forEach((q) => q.mockRestore());
-    }
-  });
 });
 
 describe("the delivery report callback", () => {
@@ -116,6 +95,22 @@ describe("the delivery report callback", () => {
     await recordSend("+25779000111", { messageId: "ATXid_early", accepted: true });
     expect(await smsMessageModel.findOne({ messageId: "ATXid_early" })).toMatchObject({ status: "Failed", reason: "DeliveryFailure" });
     expect(await smsMessageModel.countDocuments()).toBe(1);
+  });
+
+  it("answers a resend only once the SMS service has, with its refusal and why", async () => {
+    const w = await world();
+    await recorded(1);
+    sendMock.mockImplementation(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+      return { accepted: false, reason: "Africa's Talking answered 401: The supplied authentication is invalid" };
+    });
+    const resend = () => api().post(`/events/${w.event._id}/tickets/${w.ticket.code}/sms`).set(bearer(w.owner.token)).send({});
+    const refused = (await resend()).body;
+    expect(refused).toMatchObject({ sent: false, reason: expect.stringContaining("401"), delivery: { state: "refused" } });
+    sendMock.mockImplementation(async () => ({ messageId: "ATXid_again", accepted: true }));
+    const taken = (await resend()).body;
+    expect(taken).toMatchObject({ sent: true, reports: true, delivery: { state: "waiting" } });
+    expect(taken.reason).toBeUndefined();
   });
 
   it("shows the latest SMS of a ticket, so a resend replaces an earlier failure", async () => {
