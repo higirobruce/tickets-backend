@@ -12,6 +12,8 @@ import { ownerIsActive } from "./accounts";
 import { closedReason } from "./eventTiming";
 import { normaliseTransactionId } from "./merchant";
 import { emailConfigured, maskedEmail, validEmail } from "./email";
+import { routeFor, smsRoutes } from "./sms/routes";
+import { isMobileIn, mobileHint } from "./sms/countries";
 
 export const STALE_PENDING_MINUTES = 30;
 /** An ISSUING record untouched this long is assumed orphaned by a crash and may be reclaimed. */
@@ -155,8 +157,11 @@ function emailedTo(buyer?: { email?: string | null } | null) {
 export function maskedPhone(phone?: string | null) {
   const digits = String(phone ?? "").replace(/\D/g, "");
   if (digits.length < 8) return undefined;
-  const local = digits.slice(-8);
-  return `+${digits.slice(0, -8)} ${local.slice(0, 2)}••••${local.slice(-2)}`;
+  // The country code is the one of a country we text to, otherwise whatever precedes the last 8 digits.
+  const code = routeFor(digits)?.countryCode ?? digits.slice(0, -8);
+  const local = digits.slice(code.length);
+  if (local.length < 6) return undefined;
+  return `+${code} ${local.slice(0, 2)}••••${local.slice(-2)}`;
 }
 
 /**
@@ -276,6 +281,8 @@ export interface StartRequest {
   phone: string;
   /** Another number for the tickets' SMS than the one that pays, in the same form as `phone`. */
   ticketPhone?: unknown;
+  /** The country code of `ticketPhone` when it is not the payment method's own country (it needs an SMS route). */
+  ticketCountry?: unknown;
   buyer?: { name?: string; email?: string };
   /** Merchant code payments only. */
   transactionId?: unknown;
@@ -328,10 +335,18 @@ export async function startPayment(r: StartRequest): Promise<{ code: number; bod
   }
   let ticketPhone: string | undefined;
   if (r.ticketPhone !== undefined && r.ticketPhone !== null && r.ticketPhone !== "") {
-    if (!provider.phone || typeof r.ticketPhone !== "string" || !new RegExp(provider.phone.pattern).test(r.ticketPhone)) {
+    if (!provider.phone || typeof r.ticketPhone !== "string") {
       return badRequest(`Number for the tickets: ${provider.phone?.hint ?? "not accepted"}`);
     }
-    const other = provider.phone.countryCode + r.ticketPhone;
+    const country = r.ticketCountry === undefined || r.ticketCountry === null || r.ticketCountry === "" ? provider.phone.countryCode : String(r.ticketCountry);
+    if (country === provider.phone.countryCode) {
+      if (!new RegExp(provider.phone.pattern).test(r.ticketPhone)) return badRequest(`Number for the tickets: ${provider.phone.hint}`);
+    } else {
+      // Another country: only one we can text, and only a mobile number of that country.
+      if (!smsRoutes().some((route) => route.countryCode === country)) return badRequest(`We cannot send tickets by SMS to +${country} numbers yet`);
+      if (!isMobileIn(country, r.ticketPhone)) return badRequest(`Number for the tickets (+${country}): ${mobileHint(country)}`);
+    }
+    const other = country + r.ticketPhone;
     if (other !== phone) ticketPhone = other;
   }
 

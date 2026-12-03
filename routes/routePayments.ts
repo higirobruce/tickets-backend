@@ -2,6 +2,7 @@ import { Router, Request, Response, NextFunction } from "express";
 import { paymentModel } from "../models/payments";
 import { enabledProviders, getProvider } from "../services/providers/registry";
 import { ProviderError } from "../services/providers/types";
+import { smsRoutes } from "../services/sms/routes";
 import { callProvider, checkPayment, startPayment } from "../services/payments";
 
 const router = Router();
@@ -17,10 +18,15 @@ router.get("/providers", (req, res) => {
   res.send(enabledProviders().map(({ id, label, currencies, phone, note, instructions }) => ({ id, label, currencies, phone, note, instructions })));
 });
 
+/** Countries (dial codes) tickets can be texted to, in the order of SMS_ROUTES, for the forms that take a phone number. */
+router.get("/countries", (req, res) => {
+  res.send({ countries: smsRoutes().map((r) => r.countryCode) });
+});
+
 router.post("/start", async (req, res, next) => {
-  const { provider, eventId, packageId, quantity, phone, ticketPhone, buyer, transactionId } = req.body || {};
+  const { provider, eventId, packageId, quantity, phone, ticketPhone, ticketCountry, buyer, transactionId } = req.body || {};
   try {
-    const result = await startPayment({ provider, eventId, packageId, quantity, phone, ticketPhone, buyer, transactionId });
+    const result = await startPayment({ provider, eventId, packageId, quantity, phone, ticketPhone, ticketCountry, buyer, transactionId });
     res.status(result.code).send(result.body);
   } catch (err) {
     fail(res, next, err);

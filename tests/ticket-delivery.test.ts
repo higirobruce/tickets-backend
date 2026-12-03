@@ -100,6 +100,55 @@ describe("paying with one number, sending the tickets to another", () => {
   });
 });
 
+describe("sending the tickets to a number in another country", () => {
+  const routes = (value: string | null) => {
+    if (value === null) delete process.env.SMS_ROUTES; else Object.assign(process.env, { SMS_ROUTES: value, SMS_257_PROVIDER: "log", SMS_250_PROVIDER: "log" });
+    resetSmsRoutes();
+  };
+
+  it("lists the countries the server can text, for the forms", async () => {
+    routes(null);
+    expect((await api().get("/payments/countries")).body).toEqual({ countries: ["257"] });
+    routes("257,250");
+    try {
+      expect((await api().get("/payments/countries")).body).toEqual({ countries: ["257", "250"] });
+    } finally { routes(null); }
+  });
+
+  it("sends every ticket's SMS to a Rwandan number when the server has a route for Rwanda", async () => {
+    const w = await world();
+    routes("257,250");
+    try {
+      const { refId } = (await w.buy({ quantity: 2, ticketPhone: "788123456", ticketCountry: "250" })).body;
+      const done = await api().get(`/payments/${refId}`);
+      expect(done.body.tickets).toHaveLength(2);
+      expect(done.body.sentTo).toBe("+250 78••••56");
+      for (const [to] of smsMock.mock.calls) expect(to).toBe("+250788123456");
+      expect((await paymentModel.findOne({ refId }))).toMatchObject({ phone: "25779123456", ticketPhone: "250788123456" });
+    } finally { routes(null); }
+  });
+
+  it("refuses a country with no SMS route, and a number that is not a mobile of that country", async () => {
+    const w = await world();
+    routes(null);
+    const none = await w.buy({ ticketPhone: "788123456", ticketCountry: "250" });
+    expect(none.status).toBe(400);
+    expect(none.body.errorMessage).toMatch(/cannot send tickets by SMS to \+250/);
+    routes("257,250");
+    try {
+      for (const bad of ["68000222", "78812345", "6881234567", "abc"]) {
+        const res = await w.buy({ ticketPhone: bad, ticketCountry: "250" });
+        expect(res.status, bad).toBe(400);
+        expect(res.body.errorMessage).toMatch(/9 digits starting with 7/);
+      }
+      // The payment method's own country still follows its own rule.
+      expect((await w.buy({ ticketPhone: "788123456", ticketCountry: "257" })).status).toBe(400);
+      expect((await w.buy({ ticketPhone: "68000222", ticketCountry: "257" })).status).toBe(200);
+    } finally { routes(null); }
+    expect(await paymentModel.countDocuments()).toBe(1);
+  });
+});
+
 describe("sending a ticket's SMS again", () => {
   async function bought(w: any, body: any = {}) {
     const { refId } = (await w.buy(body)).body;
