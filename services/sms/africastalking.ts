@@ -1,4 +1,5 @@
 import type { SendResult } from "./result";
+import { askProvider, SendError } from "./http";
 
 export interface AfricasTalkingConfig {
   username?: string;
@@ -9,9 +10,6 @@ export interface AfricasTalkingConfig {
   /** Names the env vars in the "not set" error, without ever printing their values. */
   credentialEnv: string;
 }
-
-/** How long an answer is waited for before the send is given up on. */
-const TIMEOUT_MS = 15000;
 
 /** Africa's Talking refuses numbers without the leading "+". */
 export function plusNumber(to: string): string {
@@ -28,38 +26,13 @@ export function endpointFor(username: string) {
   return `https://${host}/version1/messaging`;
 }
 
-/** A failed send, in words fit to show an organiser. Nothing of the request, so never the API key. */
-class SendError extends Error {}
-
-async function post(username: string, apiKey: string, fields: Record<string, string>) {
-  let status: number;
-  let ok: boolean;
-  let body: string;
-  try {
-    const res = await fetch(endpointFor(username), {
-      method: "POST",
-      headers: { apiKey, Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ username, ...fields, bulkSMSMode: "1" }).toString(),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-    ({ status, ok } = res);
-    body = await res.text();
-  } catch (err: any) {
-    if (err?.name === "TimeoutError") throw new SendError("Africa's Talking did not answer in time, so the message may or may not have gone");
-    const code = err?.cause?.code;
-    throw new SendError(`Africa's Talking could not be reached${code ? ` (${code})` : ""}`);
-  }
-  if (!ok) {
-    // Their errors are a short sentence; a gateway's error page is not worth repeating.
-    const said = body.trim().startsWith("<") ? "" : body.trim().replace(/\.+$/, "").slice(0, 150);
-    throw new SendError(`Africa's Talking answered ${status}${said ? `: ${said}` : ""}`);
-  }
-  try {
-    return JSON.parse(body);
-  } catch {
-    throw new SendError("Africa's Talking gave an answer that could not be read");
-  }
-}
+const post = (username: string, apiKey: string, fields: Record<string, string>) =>
+  askProvider(
+    "Africa's Talking",
+    endpointFor(username),
+    { apiKey, Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" },
+    new URLSearchParams({ username, ...fields, bulkSMSMode: "1" }).toString()
+  );
 
 /**
  * Builds a send function for one route. A missing key never crashes boot or

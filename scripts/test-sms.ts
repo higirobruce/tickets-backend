@@ -8,6 +8,7 @@
  */
 import "dotenv/config";
 import { routeFor, smsRoutes } from "../services/sms";
+import { PINDO_TEST_SENDER } from "../services/sms/pindo";
 
 const DEFAULT_TEXT = "TikEventz test SMS. If you can read this, SMS sending works.";
 
@@ -38,7 +39,12 @@ async function main() {
   const prefix = route.countryCode === "257" && !process.env.SMS_ROUTES ? "SMS_" : `SMS_${route.countryCode}_`;
   const user = process.env[prefix === "SMS_" ? "SMS_API_USERNAME" : `${prefix}USERNAME`];
   const provider = (process.env[`${prefix}PROVIDER`] || "africastalking").toLowerCase();
-  console.log(`Route ${route.countryCode}: provider ${provider}, username ${user || "(not set)"}, sender ${route.senderId || "Africa's Talking default (none set)"}`);
+  const name = provider === "pindo" ? "Pindo" : "Africa's Talking";
+  console.log(
+    provider === "pindo"
+      ? `Route ${route.countryCode}: provider pindo, token ${process.env[`${prefix}PINDO_TOKEN`] ? "set" : "(not set)"}, sender ${route.senderId || `${PINDO_TEST_SENDER} (none set)`}`
+      : `Route ${route.countryCode}: provider ${provider}, username ${user || "(not set)"}, sender ${route.senderId || "Africa's Talking default (none set)"}`
+  );
   if (provider === "africastalking" && user === "sandbox") console.log("Sandbox account: the message shows in the Africa's Talking simulator, not on a real phone.");
   console.log(`Sending to ${to}: ${text}\n`);
 
@@ -48,7 +54,7 @@ async function main() {
     const hint = result?.reason === "InvalidSenderId" ? " Leave the route's SENDER_ID empty, or use one Africa's Talking has approved for this country." : "";
     return fail(`\nResult: NOT SENT. ${result?.reason || "See the error above"}.${hint}`);
   }
-  console.log("\nResult: ACCEPTED by Africa's Talking. The line above shows its status and cost.");
+  console.log(`\nResult: ACCEPTED by ${name}. The line above shows its answer. Accepted is not yet delivered: check their dashboard.`);
 }
 
 main().catch((err) => fail(`Failed: ${err?.message || err}`));

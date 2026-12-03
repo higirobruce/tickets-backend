@@ -30,10 +30,18 @@ export async function recordSend(to: string, result: SendResult, ticket?: unknow
   await smsMessageModel.updateOne({ messageId: result.messageId }, { $set: fields, $setOnInsert: first }, { upsert: true });
 }
 
-/** Applies one delivery report. False when it lacks what a report must have. */
+/** Pindo's statuses in the words Africa's Talking uses, which are the ones stored. */
+const PINDO_STATUS: Record<string, string> = { DELIVRD: "Success", UNDELIV: "Failed", REJECTED: "Rejected", EXPIRED: "Expired", ACCEPTED: "Sent", UNKNOWN: "Unknown" };
+
+/**
+ * Applies one delivery report: Africa's Talking's (a form with `id`) or Pindo's (JSON with `sms_id`).
+ * False when it lacks what a report must have.
+ */
 export async function applyReport(body: any) {
-  const messageId = text(body?.id);
-  const status = text(body?.status, 40);
+  const fromPindo = !body?.id && Boolean(body?.sms_id);
+  const messageId = text(fromPindo ? body.sms_id : body?.id);
+  const given = text(body?.status, 40);
+  const status = fromPindo ? PINDO_STATUS[given] || given : given;
   if (!messageId || !status) return false;
   const set: any = { status, reason: text(body.failureReason), networkCode: text(body.networkCode, 20), reportedAt: new Date() };
   const final = FINAL.includes(status);

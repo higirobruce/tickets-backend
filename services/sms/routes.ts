@@ -1,4 +1,5 @@
 import { africasTalking } from "./africastalking";
+import { pindo } from "./pindo";
 import { send as logSend } from "./log";
 import type { SendResult } from "./result";
 
@@ -45,8 +46,11 @@ function countryRoute(countryCode: string): SmsRoute {
   const key = (name: string) => env[`SMS_${countryCode}_${name}`] || undefined;
   const senderId = key("SENDER_ID");
   const provider = (key("PROVIDER") || "africastalking").toLowerCase();
+  // Pindo has keys of its own, so switching provider and back loses neither's settings.
   const send = provider === "log"
     ? logSend
+    : provider === "pindo"
+    ? pindo({ token: key("PINDO_TOKEN"), sender: key("PINDO_SENDER"), credentialEnv: `SMS_${countryCode}_PINDO_TOKEN` })
     : africasTalking({
       username: key("USERNAME"),
       apiKey: key("API_KEY"),
@@ -54,7 +58,7 @@ function countryRoute(countryCode: string): SmsRoute {
       fallbackNumber: key("FALLBACK_NUMBER"),
       credentialEnv: `SMS_${countryCode}_USERNAME and SMS_${countryCode}_API_KEY`,
     });
-  return { countryCode, language: parseLanguage(countryCode, key("LANG")), senderId, send };
+  return { countryCode, language: parseLanguage(countryCode, key("LANG")), senderId: provider === "pindo" ? key("PINDO_SENDER") : senderId, send };
 }
 
 /** Routes from env, built once; `SMS_ROUTES` unset means the single route for Burundi, on the SMS_* keys. */
