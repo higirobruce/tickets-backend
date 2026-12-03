@@ -33,11 +33,27 @@ export async function recordSend(to: string, result: SendResult, ticket?: unknow
 /** Pindo's statuses in the words Africa's Talking uses, which are the ones stored. */
 const PINDO_STATUS: Record<string, string> = { DELIVRD: "Success", UNDELIV: "Failed", REJECTED: "Rejected", EXPIRED: "Expired", ACCEPTED: "Sent", UNKNOWN: "Unknown" };
 
+/** SMSGate's events about a message it sent, as stored statuses. */
+const SMSGATE_STATUS: Record<string, string> = { "sms:sent": "Sent", "sms:delivered": "Success", "sms:failed": "Failed" };
+
+/** A report in SMSGate's shape (an event with a payload) put the way the others arrive. Null for other events. */
+function fromSmsGate(body: any) {
+  const status = SMSGATE_STATUS[body.event];
+  if (!status) return null;
+  return { id: body.payload?.messageId, status, failureReason: body.payload?.reason, phoneNumber: body.payload?.recipient };
+}
+
 /**
- * Applies one delivery report: Africa's Talking's (a form with `id`) or Pindo's (JSON with `sms_id`).
+ * Applies one delivery report: SMSGate's (JSON with `event`), Africa's Talking's (a form with `id`) or Pindo's (JSON with `sms_id`).
  * False when it lacks what a report must have.
  */
 export async function applyReport(body: any) {
+  if (typeof body?.event === "string" && body.payload) {
+    const known = fromSmsGate(body);
+    // Another event of theirs (a reply received, say) is taken and ignored, so the phone does not keep retrying it.
+    if (!known) return true;
+    body = known;
+  }
   const fromPindo = !body?.id && Boolean(body?.sms_id);
   const messageId = text(fromPindo ? body.sms_id : body?.id);
   const given = text(body?.status, 40);

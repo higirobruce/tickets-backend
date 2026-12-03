@@ -9,6 +9,7 @@
     "dev": "concurrently \"npx tsc --watch\" \"nodemon -q dist/index.js\"",
     "test": "vitest run",
     "sms:test": "npx tsc && node dist/scripts/test-sms.js",
+    "sms:gateway-reports": "npx tsc && node dist/scripts/smsgate-webhooks.js",
     "email:test": "npx tsc && node dist/scripts/test-email.js"
   },
   "author": "",
