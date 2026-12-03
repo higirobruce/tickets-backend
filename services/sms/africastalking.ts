@@ -8,6 +8,8 @@ export interface AfricasTalkingConfig {
   credentialEnv: string;
 }
 
+import type { SendResult } from "./result";
+
 /** The Africa's Talking library refuses numbers without the leading "+". */
 export function plusNumber(to: string): string {
   const digits = String(to).replace(/\D/g, "");
@@ -31,13 +33,13 @@ export function africasTalking(config: AfricasTalkingConfig) {
     return smsService;
   }
 
-  return async function send(to: string, message: string, from?: string): Promise<void> {
+  return async function send(to: string, message: string, from?: string): Promise<SendResult> {
     let sms: any;
     try {
       sms = getSms();
     } catch (err) {
       console.error(`SMS to ${to} not sent:`, err);
-      return;
+      return { accepted: false, reason: "SMS is not set up for this country" };
     }
 
     try {
@@ -47,12 +49,21 @@ export function africasTalking(config: AfricasTalkingConfig) {
       const res = await sms.send(params);
       console.log("SMS sent", JSON.stringify(res));
       const data = res?.SMSMessageData;
-      if (data && !data.Recipients?.length) console.error(`SMS to ${to} refused by Africa's Talking: ${data.Message || "no reason given"}`);
+      const recipient = data?.Recipients?.[0];
+      if (data && !recipient) console.error(`SMS to ${to} refused by Africa's Talking: ${data.Message || "no reason given"}`);
+      // 100 processed, 101 sent, 102 queued; anything else is a refusal ("InvalidPhoneNumber", "InsufficientBalance"...).
+      const accepted = Boolean(recipient) && (recipient.status === "Success" || [100, 101, 102].includes(Number(recipient.statusCode)));
+      return {
+        messageId: recipient?.messageId && recipient.messageId !== "None" ? String(recipient.messageId) : undefined,
+        accepted,
+        reason: accepted ? undefined : String(recipient?.status || data?.Message || "no reason given"),
+      };
     } catch (err) {
       console.error(`SMS to ${to} failed:`, err);
       if (config.fallbackNumber) {
         sms.send({ to: plusNumber(config.fallbackNumber), message: `Sending sms failed for ${to}` }).catch(() => {});
       }
+      return { accepted: false, reason: "Africa's Talking could not be reached or refused the request" };
     }
   };
 }

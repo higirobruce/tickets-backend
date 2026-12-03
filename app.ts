@@ -12,6 +12,7 @@ import adminRoute from "./routes/routeAdmin";
 import uploadsRoute from "./routes/routeUploads";
 import badgesRoute from "./routes/routeBadges";
 import agentRoute from "./routes/routeAgent";
+import smsRoute from "./routes/routeSms";
 import { uploadsDir } from "./services/uploads";
 import { acceptPublicIds, hideIds } from "./services/publicIds";
 
@@ -101,8 +102,14 @@ app.use(
   limiter(60, 15, isPaymentFollowUp)
 );
 app.use(
-  limiter(600, 15, (req) => isLocalEventRead(req) || (req.path.startsWith("/payments/") && isPaymentFollowUp(req)))
+  limiter(
+    600,
+    15,
+    (req) => isLocalEventRead(req) || (req.path.startsWith("/payments/") && isPaymentFollowUp(req)) || req.path.startsWith("/sms/reports/")
+  )
 );
+// One report per SMS, all from the provider's few addresses: after a busy sale there are many at once.
+app.use("/sms/reports", limiter(6000));
 
 app.use("/users", usersRoute);
 app.use("/events", eventsRoute);
@@ -110,6 +117,7 @@ app.use("/payments", paymentsRoute);
 app.use("/tickets", ticketsRoute);
 app.use("/admin", adminRoute);
 app.use("/agent", agentRoute);
+app.use("/sms", smsRoute);
 app.use("/badges", badgesRoute);
 app.use("/uploads", uploadsRoute);
 

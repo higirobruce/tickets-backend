@@ -1,5 +1,6 @@
 import { africasTalking } from "./africastalking";
 import { send as logSend } from "./log";
+import type { SendResult } from "./result";
 
 export type Language = "rw" | "fr" | "rn" | "en";
 
@@ -8,7 +9,7 @@ export interface SmsRoute {
   language: Language;
   senderId?: string;
   /** `from` is the caller's sender, used only when the route has no senderId. */
-  send(to: string, text: string, from?: string): Promise<void>;
+  send(to: string, text: string, from?: string): Promise<SendResult | void>;
 }
 
 const LANGUAGES: Language[] = ["rw", "fr", "rn", "en"];

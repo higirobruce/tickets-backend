@@ -17,6 +17,7 @@ import { dateChanges, endOf, eventState, newDatesProblem } from "../services/eve
 import { reserveCapacity } from "../services/payments";
 import { ticketModel } from "../models/tickets";
 import sendMessage from "../services/sms";
+import { reportsConfigured, ticketDelivery } from "../services/smsReports";
 import { MAX_EMAIL_RESENDS, emailConfigured, emailTickets, ticketEmailInfo, validEmail } from "../services/email";
 import { formatStamp } from "../services/format";
 
@@ -156,7 +157,7 @@ router.get("/:id/tickets/:key/sms", ensureUserAuthorized, async (req, res) => {
   if (!event) return;
   const ticket = await loadTicket(req, res, event);
   if (!ticket) return;
-  res.send({ ...smsInfo(event, ticket), email: await ticketEmailInfo(ticket) });
+  res.send({ ...smsInfo(event, ticket), email: await ticketEmailInfo(ticket), delivery: await ticketDelivery(ticket), reports: reportsConfigured() });
 });
 
 /** The SMS of a ticket can be sent again this many times, to keep a typing slip from becoming a flood. */
@@ -185,7 +186,7 @@ router.post("/:id/tickets/:key/sms", ensureUserAuthorized, async (req, res) => {
   ticket.smsResends = [...(ticket.smsResends || []), { at: new Date(), by: new mongoose.Types.ObjectId(req.user!._id), to: ticket.phone }];
   await ticket.save();
   const info = smsInfo(event, ticket);
-  if (ticket.smsStatus === "sent") sendMessage(phone, info.text, "TIKEVENTZ");
+  if (ticket.smsStatus === "sent") sendMessage(phone, info.text, "TIKEVENTZ", { ticket: ticket._id });
   res.send({ ...info, sent: ticket.smsStatus === "sent" });
 });
 

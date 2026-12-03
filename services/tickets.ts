@@ -113,7 +113,7 @@ export async function issueTickets(options: IssueOptions) {
 
   if (phone) {
     for (const ticket of saved) {
-      sendMessage(phone, ticketSms(eventDoc, ticket, options.ticketPackage, language), "TIKEVENTZ");
+      sendMessage(phone, ticketSms(eventDoc, ticket, options.ticketPackage, language), "TIKEVENTZ", { ticket: ticket._id });
     }
   }
   // One email for the whole order. It goes through the outbox, so this never waits for a mail server.
