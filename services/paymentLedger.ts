@@ -1,0 +1,90 @@
+import mongoose from "mongoose";
+import { paymentModel, PaymentStatuses } from "../models/payments";
+import { isObjectId } from "./slugs";
+import { contains, digitsOf, pageOf, searchText } from "./paging";
+import { formatStamp } from "./format";
+import { csvText } from "./csv";
+
+/** The most rows one export holds, newest first. */
+export const EXPORT_LIMIT = 10000;
+
+/** The statuses counted above the list. */
+const COUNTED = [PaymentStatuses.successful, PaymentStatuses.pending, PaymentStatuses.failed, PaymentStatuses.expired];
+
+/** `select` is an allowlist so request/response payloads (which hold credentials) never leave the server. */
+const FIELDS = "refId provider providerRef transactionId status amount currency phone event ticketPackage.title quantity issueError releasedBy releasedAt createdAt updatedAt";
+
+const dateOf = (value: unknown) => {
+  if (typeof value !== "string" || !value) return null;
+  const date = new Date(value);
+  return isNaN(date.getTime()) ? null : date;
+};
+
+/**
+ * What the admin asked to see, apart from the status. The search matches the reference, the transaction
+ * ID, the phone and the buyer's name; `from` (included) and `to` (excluded) are instants.
+ * Null when `event` names no event.
+ */
+export function ledgerFilter(query: Record<string, unknown>): Record<string, any> | null {
+  const { provider, event } = query;
+  const filter: Record<string, any> = {};
+  if (typeof provider === "string" && provider) filter.provider = provider;
+  if (typeof event === "string" && event) {
+    if (!isObjectId(event)) return null;
+    filter.event = new mongoose.Types.ObjectId(event); // aggregation does not cast it
+  }
+  const from = dateOf(query.from);
+  const to = dateOf(query.to);
+  if (from || to) filter.createdAt = { ...(from && { $gte: from }), ...(to && { $lt: to }) };
+  const text = searchText(query.q);
+  if (text) {
+    const digits = digitsOf(text);
+    filter.$or = [
+      { refId: contains(text) },
+      { transactionId: contains(text) },
+      { "buyer.name": contains(text) },
+      ...(digits ? [{ phone: contains(digits) }] : []),
+    ];
+  }
+  return filter;
+}
+
+const withStatus = (filter: Record<string, any>, status: unknown) =>
+  typeof status === "string" && status ? { ...filter, status } : filter;
+
+/** A payment as the admin reads it: the event stays an id, with the event's and package's names beside it. */
+function row(payment: any) {
+  const { event, ticketPackage, ...rest } = payment.toObject();
+  return { ...rest, event: event?._id ?? event, eventTitle: event?.title, packageTitle: ticketPackage?.title };
+}
+
+const find = (filter: Record<string, any>) =>
+  paymentModel.find(filter).select(FIELDS).populate("event", "title").sort({ createdAt: -1, _id: -1 });
+
+/** A page of payments, newest first, and how many of each status the other filters leave. */
+export async function ledgerPage(query: Record<string, unknown>) {
+  const base = ledgerFilter(query);
+  const counts: Record<string, number> = Object.fromEntries(COUNTED.map((s) => [s, 0]));
+  if (!base) return { payments: [], total: 0, page: 1, pages: 1, size: pageOf(query, 0).size, counts };
+
+  const filter = withStatus(base, query.status);
+  const [total, grouped] = await Promise.all([
+    paymentModel.countDocuments(filter),
+    paymentModel.aggregate([{ $match: base }, { $group: { _id: "$status", n: { $sum: 1 } } }]),
+  ]);
+  for (const g of grouped) if (g._id in counts) counts[g._id] = g.n;
+  const { size, pages, page, skip } = pageOf(query, total);
+  const payments = await find(filter).skip(skip).limit(size);
+  return { payments: payments.map(row), total, page, pages, size, counts };
+}
+
+/** The same list, whole, as a spreadsheet. */
+export async function ledgerCsv(query: Record<string, unknown>) {
+  const base = ledgerFilter(query);
+  const payments = base ? await find(withStatus(base, query.status)).select("buyer").limit(EXPORT_LIMIT) : [];
+  const rows: any[][] = [["reference", "transaction_id", "event", "package", "provider", "status", "amount", "currency", "phone", "buyer", "quantity", "created_at", "issue_error"]];
+  for (const p of payments as any[]) {
+    rows.push([p.refId, p.transactionId, p.event?.title, p.ticketPackage?.title, p.provider, p.status, p.amount, p.currency, p.phone, p.buyer?.name, p.quantity, p.createdAt ? formatStamp(p.createdAt) : "", p.issueError]);
+  }
+  return csvText(rows);
+}

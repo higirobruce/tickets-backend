@@ -20,6 +20,7 @@ import sendMessage from "../services/sms";
 import { reportsConfigured, ticketDelivery } from "../services/smsReports";
 import { MAX_EMAIL_RESENDS, emailConfigured, emailTickets, ticketEmailInfo, validEmail } from "../services/email";
 import { formatStamp } from "../services/format";
+import { csvText } from "../services/csv";
 
 let router = Router();
 
@@ -228,11 +229,6 @@ router.post("/:id/tickets/:key/email", ensureUserAuthorized, async (req, res) =>
   res.send(await ticketEmailInfo(ticket));
 });
 
-function csvCell(value: any) {
-  const text = value === undefined || value === null ? "" : String(value);
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
-
 router.get("/:id/attendees.csv", ensureUserAuthorized, async (req, res) => {
   const event = await loadManagedEvent(req, res);
   if (!event) return;
@@ -250,12 +246,12 @@ router.get("/:id/attendees.csv", ensureUserAuthorized, async (req, res) => {
       t.payment?.currency ?? t.ticketPackage?.currency ?? "",
       t.createdAt ? formatStamp(t.createdAt) : "",
       t.status === "consumed" && t.updatedAt ? formatStamp(t.updatedAt) : "",
-    ].map(csvCell));
+    ]);
   }
   const name = `${event.title}`.replace(/[^a-z0-9]+/gi, "-").toLowerCase() || "event";
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", `attachment; filename="${name}-attendees.csv"`);
-  res.send(rows.map((r) => r.join(",")).join("\n") + "\n");
+  res.send(csvText(rows));
 });
 
 /** One SMS to every distinct ticket holder of the event, prefixed with the event title. */
