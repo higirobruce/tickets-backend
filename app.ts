@@ -2,6 +2,7 @@ import express, { Express, NextFunction, Request, Response } from "express";
 import cors from "cors";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
+import { onlinePayments } from "./services/selling";
 import mongoose from "mongoose";
 
 import usersRoute from "./routes/routeUsers";
@@ -59,7 +60,7 @@ const LOOPBACK = ["127.0.0.1", "::1", "::ffff:127.0.0.1"];
  */
 const isLocalEventRead = (req: Request) =>
   req.method === "GET" &&
-  /^\/events(\/|$)/.test(req.path) &&
+  /^\/(events|selling)(\/|$)/.test(req.path) &&
   req.headers["x-forwarded-for"] === undefined &&
   LOOPBACK.includes(req.socket.remoteAddress || "");
 
@@ -111,6 +112,11 @@ app.use(
 );
 // One report per SMS, all from the provider's few addresses: after a busy sale there are many at once.
 app.use("/sms/reports", limiter(6000));
+
+/** Whether buyers can pay on the website, so that its pages say the right thing. */
+app.get("/selling", (req: Request, res: Response) => {
+  res.send({ online: onlinePayments() });
+});
 
 app.use("/users", usersRoute);
 app.use("/events", eventsRoute);

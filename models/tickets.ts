@@ -31,6 +31,8 @@ export const ticketSchema = new mongoose.Schema(
       type: mongoose.Types.ObjectId,
       ref: "events",
     },
+    /** When it was admitted at the gate. Tickets admitted before this was kept have none. */
+    consumedAt: Date,
     consumedBy:{
       type: mongoose.Types.ObjectId,
       ref: "users",

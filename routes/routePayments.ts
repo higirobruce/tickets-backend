@@ -5,8 +5,18 @@ import { ProviderError } from "../services/providers/types";
 import { smsRoutes } from "../services/sms/routes";
 import { callProvider, checkPayment, startPayment } from "../services/payments";
 import { merchantList } from "../services/merchantProfiles";
+import { ONLINE_OFF, onlinePayments } from "../services/selling";
 
 const router = Router();
+
+/**
+ * Closes the doors a buyer pays through while online payment is off. Payments already under way are
+ * still followed to their end, and agents record theirs on their own desk.
+ */
+function whileOnline(req: Request, res: Response, next: NextFunction) {
+  if (onlinePayments()) return next();
+  res.status(403).send({ errorMessage: ONLINE_OFF });
+}
 
 /** A provider fault is 502 with its message; anything else is ours and goes to the app's 500 handler. */
 export function fail(res: Response, next: NextFunction, err: unknown) {
@@ -17,6 +27,7 @@ export function fail(res: Response, next: NextFunction, err: unknown) {
 /** Only what the checkout needs; never configuration. */
 router.get("/providers", async (req, res, next) => {
   try {
+    if (!onlinePayments()) return res.send([]);
     const merchants = await merchantList();
     // Merchant codes are offered while there is a merchant, whatever else is switched on.
     const offered = enabledProviders().filter((p) => p.id !== "merchant");
@@ -35,7 +46,7 @@ router.get("/countries", (req, res) => {
   res.send({ countries: smsRoutes().map((r) => r.countryCode) });
 });
 
-router.post("/start", async (req, res, next) => {
+router.post("/start", whileOnline, async (req, res, next) => {
   const { provider, eventId, packageId, quantity, phone, ticketPhone, ticketCountry, buyer, transactionId, merchantId } = req.body || {};
   try {
     const result = await startPayment({ provider, eventId, packageId, quantity, phone, ticketPhone, ticketCountry, buyer, transactionId, merchantId });
@@ -45,7 +56,7 @@ router.post("/start", async (req, res, next) => {
   }
 });
 
-router.post("/lookup", async (req, res, next) => {
+router.post("/lookup", whileOnline, async (req, res, next) => {
   const { provider: id, phone } = req.body || {};
   const provider = getProvider(String(id));
   if (!provider?.lookup) return res.status(400).send({ errorMessage: "This payment method cannot look up accounts" });

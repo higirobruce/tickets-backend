@@ -14,6 +14,8 @@ process.env.UPLOAD_DIR = uploads;
 const privateFiles = fs.mkdtempSync(path.join(os.tmpdir(), "tikeventz-private-"));
 process.env.PRIVATE_DIR = privateFiles;
 process.env.JWT_SECRET = "test-secret";
+// Off by default on a server; the payment tests need it on.
+process.env.ONLINE_PAYMENTS = "on";
 process.env.TICKETS_WEB_URL = "http://web.test";
 process.env.TICKETS_BCKEND_URL = "http://api.test";
 process.env.MOMO_BASE_URL = "http://momo.test";

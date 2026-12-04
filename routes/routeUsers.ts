@@ -95,6 +95,8 @@ router.get("/me", ensureUserAuthorized, async (req, res) => {
 });
 
 const CHOOSE_EVENTS = "Choose events from the list";
+const AGENT_PHONE = "Enter the agent's phone number";
+const isPhone = (value: any) => /^\d{1,4}$/.test(String(value?.countryCode ?? "")) && /^\d{6,12}$/.test(String(value?.phone ?? ""));
 const ALL_EVENTS = "All events must be on or off";
 /** "All events" as sent: absent means off. Null when it is something else. */
 const allEventsOf = (value: unknown) => (value === undefined ? false : typeof value === "boolean" ? value : null);
@@ -121,6 +123,8 @@ router.post("/staff", ensureUserAuthorized, requireRole("organiser", "admin"), a
   if (!events) return res.status(400).send({ errorMessage: CHOOSE_EVENTS });
   const all = allEventsOf(req.body?.allEvents);
   if (all === null) return res.status(400).send({ errorMessage: ALL_EVENTS });
+  // Buyers call agents, so each is added with a number.
+  if (role === "agent" && !isPhone(req.body?.phoneNumber)) return res.status(400).send({ errorMessage: AGENT_PHONE });
   // An agent is created at a point of sale, with the merchant codes they handle.
   let desk: { pointOfSale: string; merchants: string[] } | undefined;
   if (role === "agent") {
@@ -158,14 +162,17 @@ router.put("/staff/:id/events", ensureUserAuthorized, requireRole("organiser", "
   res.send({ events: saved!.events ?? [], allEvents: Boolean(saved!.allEvents) });
 });
 
-/** Moves an agent to another point of sale, or changes their merchant codes. */
+/** Moves an agent to another point of sale, or changes their merchant codes or phone number. */
 router.put("/staff/:id/desk", ensureUserAuthorized, requireRole("admin"), async (req, res) => {
   const member = await teamMember(req);
   if (!member || member.role !== "agent") return res.status(404).send({ errorMessage: "Agent not found" });
+  const { phoneNumber } = req.body || {};
+  if (phoneNumber !== undefined && !isPhone(phoneNumber)) return res.status(400).send({ errorMessage: AGENT_PHONE });
   const assignment = await agentAssignment(req.body);
   if ("error" in assignment) return res.status(400).send({ errorMessage: assignment.error });
-  await userModel.updateOne({ _id: member._id }, { $set: assignment });
-  res.send(assignment);
+  const number = phoneNumber && { countryCode: String(phoneNumber.countryCode), phone: String(phoneNumber.phone) };
+  await userModel.updateOne({ _id: member._id }, { $set: { ...assignment, ...(number && { phoneNumber: number }) } });
+  res.send({ ...assignment, ...(number && { phoneNumber: number }) });
 });
 
 router.delete("/staff/:id", ensureUserAuthorized, requireRole("organiser", "admin"), async (req, res) => {

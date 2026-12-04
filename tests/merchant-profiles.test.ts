@@ -30,7 +30,7 @@ async function world() {
   const mine = await make("Mine");
   const other = await make("Other");
   const addAgent = (email: string, over: any = {}) => api().post("/users/staff").set(as)
-    .send({ firstName: "Ange", email, password: PASSWORD, role: "agent", events: [mine._id], pointOfSale: place._id, merchants: [lake._id], ...over });
+    .send({ firstName: "Ange", email, password: PASSWORD, role: "agent", events: [mine._id], pointOfSale: place._id, merchants: [lake._id], phoneNumber: { countryCode: "257", phone: "79000100" }, ...over });
   let n = 0;
   const pay = (merchantId: any, on = mine, over: any = {}) => api().post("/payments/start")
     .send({ provider: "merchant", eventId: on._id, packageId: on.packages[0]._id, quantity: 1, phone: `7900${String(++n).padStart(4, "0")}`, transactionId: `TX-${1000 + n}`, merchantId, ...over });

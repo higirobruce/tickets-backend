@@ -79,5 +79,5 @@ export const eventBody = (overrides: any = {}) => ({
 export async function seedDesk(code = "778899") {
   const merchant: any = (await merchantModel.findOne({ code })) ?? (await merchantModel.create({ code, name: `Merchant ${code}` }));
   const place: any = (await pointOfSaleModel.findOne()) ?? (await pointOfSaleModel.create({ name: "Zanzi Bar", address: "Bujumbura, Avenue 18" }));
-  return { pointOfSale: String(place._id), merchants: [String(merchant._id)] };
+  return { pointOfSale: String(place._id), merchants: [String(merchant._id)], phoneNumber: { countryCode: "257", phone: "79000100" } };
 }

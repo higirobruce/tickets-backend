@@ -6,12 +6,17 @@ import { eventModel } from "../models/events";
 import { seesEveryEvent, workableEventIds } from "../services/access";
 import { loadManagedEvent } from "../services/managedEvent";
 import eventBadges from "./routeEventBadges";
-import { eventDashboard, eventTickets, scannedByPackage, withScanned } from "../services/dashboard";
+import { PRINTABLE, eventDashboard, eventTickets, printableIds, scannedByPackage, withScanned } from "../services/dashboard";
+import { MAX_PRINT_TICKETS, renderTicketSheets, ticketArt } from "../services/ticketSheet";
 import { mergePackages, publicEvent } from "../services/events";
 import { issueTickets, phoneFromPayload, ticketLink, ticketSms, toInternational } from "../services/tickets";
 import { languageFor, routeFor, smsRoutes } from "../services/sms/routes";
 import { smsSize } from "../services/sms/templates";
 import { ticketQuery, ticketRef } from "../services/ticketCodes";
+import { findTicket } from "../controllers/controllerTickets";
+import { publicCheckMisses } from "../middleware/ticketLimits";
+import { Statuses } from "../models/shared";
+import { onlinePayments, sellersFor } from "../services/selling";
 import { inactiveOwners, ownerIsActive } from "../services/accounts";
 import { dateChanges, endOf, eventState, newDatesProblem } from "../services/eventTiming";
 import { countNewLimits, holdSeats, reserveCapacity } from "../services/payments";
@@ -70,6 +75,52 @@ router.get("/:id", async (req, res) => {
   }
 });
 
+/**
+ * "Is this ticket real?", asked by anyone on the event's public page. It says only whether the code is a
+ * ticket of this event and whether it was used: nothing about the buyer or the payment, and never the QR
+ * code or a way to the ticket. Looking does not use the ticket. The code travels in the body, so it stays
+ * out of access logs.
+ */
+router.post("/:id/check", publicCheckMisses, async (req, res) => {
+  try {
+    const event: any = await findEvent(String(req.params.id));
+    if (!event || event.published === false || !(await ownerIsActive(event.owner))) {
+      return res.status(404).send({ errorMessage: "Event not found" });
+    }
+    const ticket: any = await findTicket(String(req.body?.code ?? ""));
+    const used = ticket?.status === Statuses.consumed;
+    const unused = ticket?.status === Statuses.pending || ticket?.status === Statuses.sold;
+    // A ticket of another event is as wrong here as no ticket at all, and is not told apart.
+    if (!ticket || String(ticket.event) !== String(event._id) || !(used || unused)) {
+      res.locals.miss = true;
+      return res.send({ result: "invalid" });
+    }
+    res.send({
+      result: used ? "used" : "unused",
+      ticket: ticketRef(ticket),
+      package: ticket.ticketPackage?.title,
+      ...(used && ticket.consumedAt && { usedAt: ticket.consumedAt }),
+    });
+  } catch (err) {
+    res.status(500).send({ errorMessage: "The ticket could not be checked. Try again" });
+  }
+});
+
+/** Where to buy a ticket for this event while there is no online payment: the agents who sell it. */
+router.get("/:id/sellers", async (req, res) => {
+  try {
+    const event: any = await findEvent(String(req.params.id));
+    if (!event || event.published === false || !(await ownerIsActive(event.owner))) {
+      return res.status(404).send({ errorMessage: "Event not found" });
+    }
+    const online = onlinePayments();
+    // Agents' names and numbers are given out only while buyers need them.
+    res.send({ online, sellers: online ? [] : await sellersFor(event) });
+  } catch (err) {
+    res.status(500).send({ errorMessage: "The agents could not be listed. Try again" });
+  }
+});
+
 router.get("/:id/dashboard", ensureUserAuthorized, async (req, res) => {
   const event = await loadManagedEvent(req, res);
   if (!event) return;
@@ -116,6 +167,44 @@ router.get("/:id/tickets", ensureUserAuthorized, async (req, res) => {
     res.send(await eventTickets(event._id, req.query));
   } catch (err) {
     res.status(500).send({ errorMessage: `${err}` });
+  }
+});
+
+/** Every printable ticket the search and filter leave, for "select all". */
+router.get("/:id/tickets/printable", ensureUserAuthorized, async (req, res) => {
+  const event = await loadManagedEvent(req, res);
+  if (!event) return;
+  try {
+    res.send({ ids: await printableIds(event._id, req.query) });
+  } catch (err) {
+    res.status(500).send({ errorMessage: `${err}` });
+  }
+});
+
+/** The chosen complimentary tickets as a PDF to print and cut: four to an A4 page. Paid tickets are never printed. */
+router.post("/:id/tickets/print", ensureUserAuthorized, async (req, res) => {
+  const event: any = await loadManagedEvent(req, res);
+  if (!event) return;
+  const asked: unknown[] = Array.isArray(req.body?.ids) ? req.body.ids : [];
+  const ids = [...new Set(asked.map(String))];
+  if (!ids.length) return res.status(400).send({ errorMessage: "Choose the tickets to print" });
+  if (ids.length > MAX_PRINT_TICKETS) return res.status(400).send({ errorMessage: `Print up to ${MAX_PRINT_TICKETS} tickets at a time` });
+  try {
+    // Tickets for the same name come out together, ready to hand over.
+    const tickets = await ticketModel
+      .find({ _id: { $in: ids.filter((id) => mongoose.Types.ObjectId.isValid(id)) }, event: event._id, ...PRINTABLE })
+      .sort({ note: 1, "ticketPackage.title": 1, createdAt: 1, _id: 1 });
+    const refused = ids.length - tickets.length;
+    if (refused) {
+      return res.status(400).send({ errorMessage: `Only complimentary tickets that are not used can be printed, and ${refused} of those chosen ${refused === 1 ? "is" : "are"} not. Choose again.` });
+    }
+    const pdf = await renderTicketSheets(tickets.map((t) => ticketArt(event, t)), `${event.title} complimentary tickets`);
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${event.slug || "event"}-tickets.pdf"`);
+    res.send(pdf);
+  } catch (err) {
+    console.error("Ticket PDF failed:", err);
+    res.status(500).send({ errorMessage: "The tickets could not be made. Try again" });
   }
 });
 

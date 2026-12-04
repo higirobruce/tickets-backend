@@ -77,14 +77,18 @@ export async function eventDashboard(eventId: any) {
   };
 }
 
-const TICKET_FIELDS = "number code status complimentary phone ticketPackage.title payment momoPayload.amount momoPayload.payer.partyId buyer createdAt updatedAt";
+const TICKET_FIELDS = "number code status complimentary note phone ticketPackage.title payment momoPayload.amount momoPayload.payer.partyId buyer createdAt updatedAt";
+
+/** Which tickets may be printed on paper: complimentary ones that nobody has used yet. */
+export const PRINTABLE = { complimentary: true, status: Statuses.pending };
 
 /**
- * One page of an event's tickets, newest first, for the organiser's list. The search matches a ticket's
- * code (any case, with or without the hyphen), the buyer's phone, name or email, and the package.
- * `status` is "pending" (not used), "consumed" (checked in), "paid" or "free"; anything else means all.
+ * The tickets of an event that the organiser's search and filter leave. The search matches a ticket's
+ * code (any case, with or without the hyphen), the buyer's phone, name or email, the name on a
+ * complimentary ticket, and the package. `status` is "pending" (not used), "consumed" (checked in),
+ * "paid" or "free"; anything else means all.
  */
-export async function eventTickets(eventId: any, query: PageQuery & { q?: unknown; status?: unknown }) {
+function ticketFilter(eventId: any, query: { q?: unknown; status?: unknown }) {
   const filter: any = { event: new mongoose.Types.ObjectId(String(eventId)) };
   const status = String(query.status ?? "");
   if (status === "free") filter.complimentary = true;
@@ -96,7 +100,7 @@ export async function eventTickets(eventId: any, query: PageQuery & { q?: unknow
     const like = contains(text);
     const code = text.toUpperCase().replace(/[\s-]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
     const digits = digitsOf(text);
-    const or: any[] = [{ "buyer.name": like }, { "buyer.email": like }, { "ticketPackage.title": like }];
+    const or: any[] = [{ "buyer.name": like }, { "buyer.email": like }, { "ticketPackage.title": like }, { complimentary: true, note: like }];
     if (/^[0-9A-Z]{2,8}$/.test(code)) or.push({ code: contains(code) });
     if (digits) {
       const phone = contains(digits);
@@ -105,11 +109,29 @@ export async function eventTickets(eventId: any, query: PageQuery & { q?: unknow
     }
     filter.$or = or;
   }
+  return filter;
+}
 
+/**
+ * One page of an event's tickets, newest first, for the organiser's list. `printable` counts those that
+ * may be printed: among what the search and filter leave (`matching`), and in the whole event (`total`).
+ */
+export async function eventTickets(eventId: any, query: PageQuery & { q?: unknown; status?: unknown }) {
+  const filter = ticketFilter(eventId, query);
   const total = await ticketModel.countDocuments(filter);
   const { size, pages, page, skip } = pageOf(query, total);
-  const tickets = await ticketModel.find(filter).sort({ createdAt: -1, _id: -1 }).skip(skip).limit(size).select(TICKET_FIELDS);
-  return { tickets, total, page, pages, size };
+  const [tickets, matching, all] = await Promise.all([
+    ticketModel.find(filter).sort({ createdAt: -1, _id: -1 }).skip(skip).limit(size).select(TICKET_FIELDS),
+    ticketModel.countDocuments({ $and: [filter, PRINTABLE] }),
+    ticketModel.countDocuments({ event: filter.event, ...PRINTABLE }),
+  ]);
+  return { tickets, total, page, pages, size, printable: { matching, total: all } };
+}
+
+/** The ids of every ticket that may be printed among what the search and filter leave, newest first. */
+export async function printableIds(eventId: any, query: { q?: unknown; status?: unknown }) {
+  const found = await ticketModel.find({ $and: [ticketFilter(eventId, query), PRINTABLE] }).sort({ createdAt: -1, _id: -1 }).select("_id").lean();
+  return found.map((t: any) => t._id);
 }
 
 /** How many tickets of each package have been scanned at the gate, for the event cards. Keyed "eventId:packageId". */

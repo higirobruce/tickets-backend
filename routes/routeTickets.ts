@@ -83,7 +83,7 @@ const consume = async (req: Request, res: Response) => {
   }
   const ticket = await ticketModel.findOneAndUpdate(
     { _id: existing._id, status: { $in: [Statuses.pending, Statuses.sold] } },
-    { $set: { status: Statuses.consumed, consumedBy: req.user!._id } },
+    { $set: { status: Statuses.consumed, consumedBy: req.user!._id, consumedAt: new Date() } },
     { new: true }
   );
   if (ticket) res.send(ticket);
@@ -122,7 +122,7 @@ const scan = (admit: boolean) => async (req: Request, res: Response) => {
 
   const ticket = await ticketModel.findOneAndUpdate(
     { _id: existing._id, status: { $in: [Statuses.pending, Statuses.sold] } },
-    { $set: { status: Statuses.consumed, consumedBy: req.user!._id } },
+    { $set: { status: Statuses.consumed, consumedBy: req.user!._id, consumedAt: new Date() } },
     { new: true }
   );
   if (!ticket) {

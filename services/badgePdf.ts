@@ -41,7 +41,7 @@ function fontFolder() {
   return [path.join(__dirname, "..", "assets", "fonts"), path.join(__dirname, "..", "..", "assets", "fonts")].find((dir) => fs.existsSync(path.join(dir, FONT_FILES.bold)));
 }
 
-function loadFonts(doc: PDFKit.PDFDocument) {
+export function loadFonts(doc: PDFKit.PDFDocument) {
   const dir = fontFolder();
   if (!dir) return { regular: "Helvetica", semibold: "Helvetica-Bold", bold: "Helvetica-Bold" };
   doc.registerFont("Poppins", path.join(dir, FONT_FILES.regular));
@@ -51,7 +51,7 @@ function loadFonts(doc: PDFKit.PDFDocument) {
 }
 
 /** Text of one line, made smaller until it fits `width`, then cut with an ellipsis if still too long. */
-function oneLine(doc: PDFKit.PDFDocument, font: string, text: string, x: number, y: number, width: number, size: number, min: number, options: PDFKit.Mixins.TextOptions = {}) {
+export function oneLine(doc: PDFKit.PDFDocument, font: string, text: string, x: number, y: number, width: number, size: number, min: number, options: PDFKit.Mixins.TextOptions = {}) {
   let s = size;
   doc.font(font).fontSize(s);
   while (doc.widthOfString(text) > width && s > min) doc.fontSize((s -= 0.25));
@@ -59,7 +59,7 @@ function oneLine(doc: PDFKit.PDFDocument, font: string, text: string, x: number,
 }
 
 /** A name over up to two lines in the box, as large as will fit. */
-function nameBox(doc: PDFKit.PDFDocument, font: string, text: string, x: number, y: number, width: number, height: number, size: number, min: number) {
+export function nameBox(doc: PDFKit.PDFDocument, font: string, text: string, x: number, y: number, width: number, height: number, size: number, min: number) {
   let s = size;
   doc.font(font).fontSize(s);
   const longestWord = () => Math.max(...text.split(" ").map((w) => doc.widthOfString(w)));

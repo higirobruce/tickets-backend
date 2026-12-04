@@ -76,6 +76,19 @@ describe("rate limits", () => {
     expect((await api().get("/tickets/K70M-1F1D").set(via("203.0.113.6"))).status).toBe(200);
   });
 
+  it("blocks guessing through the event page's ticket check, without counting right codes", async () => {
+    const ip = via("203.0.113.10");
+    const event = await seedEvent();
+    await ticketModel.create({ number: 3, code: "C3333333", qrCode: "x", event: dbId(event._id) });
+    const check = (code: string, from = ip) => api().post(`/events/${event._id}/check`).set(from).send({ code });
+    for (let i = 0; i < 30; i++) expect((await check("C3333333")).body.result).toBe("unused");
+    for (let i = 0; i < 20; i++) expect((await check("ZZZZ0000")).body.result).toBe("invalid");
+    const blocked = await check("ZZZZ0001");
+    expect(blocked.status).toBe(429);
+    expect(blocked.body.errorMessage).toMatch(/wrong ticket codes/);
+    expect((await check("C3333333", via("203.0.113.11"))).body.result).toBe("unused");
+  });
+
   it("limits wrong codes at the gate for each account, not the whole venue", async () => {
     const one = await registerOrganiser("one@example.com");
     const two = await registerOrganiser("two@example.com");
