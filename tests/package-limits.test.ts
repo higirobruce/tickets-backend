@@ -1,14 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { resetProviders } from "../services/providers/registry";
 import { eventModel } from "../models/events";
-import { api, registerAndLogin, registerOrganiser, eventBody, dbId } from "./helpers";
+import { api, registerAndLogin, registerOrganiser, eventBody, dbId, seedDesk } from "./helpers";
 
 vi.mock("../services/sms", () => ({ default: vi.fn() }));
 
 const envSnap = { ...process.env };
 beforeEach(() => {
   process.env.PAYMENT_PROVIDERS = "mock";
-  process.env.TIKMONEY_MERCHANT_CODE = "778899";
   resetProviders();
 });
 afterEach(() => { process.env = { ...envSnap }; resetProviders(); });
@@ -17,6 +16,7 @@ const bearer = (t: string) => ({ Authorization: `Bearer ${t}` });
 
 /** An event with two packages, neither with a limit. */
 async function world() {
+  await seedDesk();
   const admin = await registerAndLogin("admin@example.com");
   const owner = await registerOrganiser();
   const event = (await api().post("/events").set(bearer(owner.token)).send(eventBody({

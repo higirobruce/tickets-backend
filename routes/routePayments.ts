@@ -4,6 +4,7 @@ import { enabledProviders, getProvider } from "../services/providers/registry";
 import { ProviderError } from "../services/providers/types";
 import { smsRoutes } from "../services/sms/routes";
 import { callProvider, checkPayment, startPayment } from "../services/payments";
+import { merchantList } from "../services/merchantProfiles";
 
 const router = Router();
 
@@ -14,8 +15,19 @@ export function fail(res: Response, next: NextFunction, err: unknown) {
 }
 
 /** Only what the checkout needs; never configuration. */
-router.get("/providers", (req, res) => {
-  res.send(enabledProviders().map(({ id, label, currencies, phone, note, instructions }) => ({ id, label, currencies, phone, note, instructions })));
+router.get("/providers", async (req, res, next) => {
+  try {
+    const merchants = await merchantList();
+    // Merchant codes are offered while there is a merchant, whatever else is switched on.
+    const offered = enabledProviders().filter((p) => p.id !== "merchant");
+    if (merchants.length) offered.push(getProvider("merchant")!);
+    res.send(offered.map(({ id, label, currencies, phone, note, instructions }) => ({
+      id, label, currencies, phone, note, instructions,
+      ...(id === "merchant" ? { merchants } : {}),
+    })));
+  } catch (err) {
+    next(err);
+  }
 });
 
 /** Countries (dial codes) tickets can be texted to, in the order of SMS_ROUTES, for the forms that take a phone number. */
@@ -24,9 +36,9 @@ router.get("/countries", (req, res) => {
 });
 
 router.post("/start", async (req, res, next) => {
-  const { provider, eventId, packageId, quantity, phone, ticketPhone, ticketCountry, buyer, transactionId } = req.body || {};
+  const { provider, eventId, packageId, quantity, phone, ticketPhone, ticketCountry, buyer, transactionId, merchantId } = req.body || {};
   try {
-    const result = await startPayment({ provider, eventId, packageId, quantity, phone, ticketPhone, ticketCountry, buyer, transactionId });
+    const result = await startPayment({ provider, eventId, packageId, quantity, phone, ticketPhone, ticketCountry, buyer, transactionId, merchantId });
     res.status(result.code).send(result.body);
   } catch (err) {
     fail(res, next, err);

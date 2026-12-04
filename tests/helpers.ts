@@ -2,6 +2,7 @@ import request from "supertest";
 import app from "../app";
 import { eventModel } from "../models/events";
 import { userModel } from "../models/users";
+import { merchantModel, pointOfSaleModel } from "../models/merchants";
 import { databaseId } from "../services/publicIds";
 
 export const api = () => request(app);
@@ -70,3 +71,13 @@ export const eventBody = (overrides: any = {}) => ({
   ],
   ...overrides,
 });
+
+/**
+ * A merchant and a point of sale, made once per test: buyers can then pay to a merchant code, and an agent
+ * can be created with `{ role: "agent", ...desk }`.
+ */
+export async function seedDesk(code = "778899") {
+  const merchant: any = (await merchantModel.findOne({ code })) ?? (await merchantModel.create({ code, name: `Merchant ${code}` }));
+  const place: any = (await pointOfSaleModel.findOne()) ?? (await pointOfSaleModel.create({ name: "Zanzi Bar", address: "Bujumbura, Avenue 18" }));
+  return { pointOfSale: String(place._id), merchants: [String(merchant._id)] };
+}

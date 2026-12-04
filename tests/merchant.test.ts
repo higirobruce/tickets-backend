@@ -6,7 +6,8 @@ import { resetProviders } from "../services/providers/registry";
 import { paymentModel } from "../models/payments";
 import { ticketModel } from "../models/tickets";
 import { eventModel } from "../models/events";
-import { api, registerAndLogin, registerOrganiser, eventBody, dbId } from "./helpers";
+import { merchantModel } from "../models/merchants";
+import { api, registerAndLogin, registerOrganiser, eventBody, dbId, seedDesk } from "./helpers";
 
 vi.mock("../services/sms", () => ({ default: vi.fn() }));
 const smsMock = sendMessage as unknown as ReturnType<typeof vi.fn>;
@@ -15,7 +16,6 @@ const envSnap = { ...process.env };
 beforeEach(() => {
   smsMock.mockReset();
   process.env.PAYMENT_PROVIDERS = "mock";
-  process.env.TIKMONEY_MERCHANT_CODE = "778899";
   resetProviders();
 });
 afterEach(() => { process.env = { ...envSnap }; resetProviders(); });
@@ -26,6 +26,7 @@ const login = async (email: string) => (await api().post("/users/login").send({ 
 
 /** An organiser with two events, an agent on the first one only, and an admin. */
 async function world(capacity = 10) {
+  const desk = await seedDesk();
   const admin = await registerAndLogin("admin@example.com");
   const owner = await registerOrganiser();
   const make = async (title: string) => (await api().post("/events").set(bearer(owner.token))
@@ -33,7 +34,7 @@ async function world(capacity = 10) {
   const event = await make("Mine");
   const other = await make("Other");
   const addAgent = async (email: string, events: string[], firstName = "Ange") => {
-    const res = await api().post("/users/staff").set(bearer(admin.token)).send({ firstName, email, password: PASSWORD, role: "agent", events });
+    const res = await api().post("/users/staff").set(bearer(admin.token)).send({ firstName, email, password: PASSWORD, role: "agent", events, ...desk });
     return { id: res.body._id as string, token: await login(email) };
   };
   const agent = await addAgent("agent@example.com", [event._id]);
@@ -43,29 +44,27 @@ async function world(capacity = 10) {
   const reject = (refId: string, token = agent.token, reason?: string) => api().post(`/agent/payments/${refId}/reject`).set(bearer(token)).send({ reason });
   const queue = async (token = agent.token, view = "waiting") => (await api().get(`/agent/payments?view=${view}`).set(bearer(token))).body;
   const register = (over: any = {}, token = agent.token, on = event) => api().post("/agent/register").set(bearer(token))
-    .send({ eventId: on._id, packageId: on.packages[0]._id, quantity: 1, phone: "68000222", transactionId: "WALK-1", amount: 5000, ...over });
+    .send({ eventId: on._id, packageId: on.packages[0]._id, quantity: 1, phone: "68000222", transactionId: "WALK-1", amount: 5000, merchantId: desk.merchants[0], ...over });
   const sold = async (on = event) => (await eventModel.findById(dbId(on._id)))!.packages[0].sold;
   return { admin, owner, event, other, agent, addAgent, submit, approve, reject, queue, register, sold };
 }
 
 describe("offering the merchant code", () => {
-  it("appears with its code and steps only once the code is set", async () => {
+  it("appears with the merchants and steps only while there is a merchant", async () => {
+    expect((await api().get("/payments/providers")).body.map((p: any) => p.id)).toEqual(["mock"]);
+    await seedDesk();
     const res = (await api().get("/payments/providers")).body;
     expect(res.map((p: any) => p.id)).toEqual(["mock", "merchant"]);
-    expect(res[1]).toMatchObject({ label: "TikMoney Merchant code", note: "for all telecoms", currencies: ["BIF"], instructions: { code: "778899" } });
+    expect(res[1]).toMatchObject({ label: "TikMoney Merchant code", note: "for all telecoms", currencies: ["BIF"], merchants: [{ code: "778899", name: "Merchant 778899" }] });
     expect(res[1].instructions.steps.join(" ")).toContain("{code}");
     process.env.TIKMONEY_MERCHANT_STEPS = "Dial *123# | Pay {amount} to {code} ";
     resetProviders();
     expect((await api().get("/payments/providers")).body[1].instructions.steps).toEqual(["Dial *123#", "Pay {amount} to {code}"]);
-    delete process.env.TIKMONEY_MERCHANT_CODE;
-    resetProviders();
-    expect((await api().get("/payments/providers")).body.map((p: any) => p.id)).toEqual(["mock"]);
   });
 
-  it("cannot be used while the code is not set", async () => {
+  it("cannot be used once there is no merchant", async () => {
     const w = await world();
-    delete process.env.TIKMONEY_MERCHANT_CODE;
-    resetProviders();
+    await merchantModel.deleteMany({});
     expect((await w.submit()).status).toBe(400);
   });
 });

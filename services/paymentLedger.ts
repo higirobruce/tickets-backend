@@ -12,7 +12,7 @@ export const EXPORT_LIMIT = 10000;
 const COUNTED = [PaymentStatuses.successful, PaymentStatuses.pending, PaymentStatuses.failed, PaymentStatuses.expired];
 
 /** `select` is an allowlist so request/response payloads (which hold credentials) never leave the server. */
-const FIELDS = "refId provider providerRef transactionId status amount currency phone event ticketPackage.title quantity issueError releasedBy releasedAt createdAt updatedAt";
+const FIELDS = "refId provider providerRef transactionId status amount currency phone event ticketPackage.title quantity merchant.code merchant.name issueError releasedBy releasedAt createdAt updatedAt";
 
 const dateOf = (value: unknown) => {
   if (typeof value !== "string" || !value) return null;
@@ -22,7 +22,7 @@ const dateOf = (value: unknown) => {
 
 /**
  * What the admin asked to see, apart from the status. The search matches the reference, the transaction
- * ID, the phone and the buyer's name; `from` (included) and `to` (excluded) are instants.
+ * ID, the phone, the buyer's name and the merchant's code or name; `from` (included) and `to` (excluded) are instants.
  * Null when `event` names no event.
  */
 export function ledgerFilter(query: Record<string, unknown>): Record<string, any> | null {
@@ -43,6 +43,8 @@ export function ledgerFilter(query: Record<string, unknown>): Record<string, any
       { refId: contains(text) },
       { transactionId: contains(text) },
       { "buyer.name": contains(text) },
+      { "merchant.code": contains(text) },
+      { "merchant.name": contains(text) },
       ...(digits ? [{ phone: contains(digits) }] : []),
     ];
   }
@@ -82,9 +84,9 @@ export async function ledgerPage(query: Record<string, unknown>) {
 export async function ledgerCsv(query: Record<string, unknown>) {
   const base = ledgerFilter(query);
   const payments = base ? await find(withStatus(base, query.status)).select("buyer").limit(EXPORT_LIMIT) : [];
-  const rows: any[][] = [["reference", "transaction_id", "event", "package", "provider", "status", "amount", "currency", "phone", "buyer", "quantity", "created_at", "issue_error"]];
+  const rows: any[][] = [["reference", "transaction_id", "event", "package", "provider", "status", "amount", "currency", "phone", "buyer", "quantity", "created_at", "issue_error", "merchant_code", "merchant_name"]];
   for (const p of payments as any[]) {
-    rows.push([p.refId, p.transactionId, p.event?.title, p.ticketPackage?.title, p.provider, p.status, p.amount, p.currency, p.phone, p.buyer?.name, p.quantity, p.createdAt ? formatStamp(p.createdAt) : "", p.issueError]);
+    rows.push([p.refId, p.transactionId, p.event?.title, p.ticketPackage?.title, p.provider, p.status, p.amount, p.currency, p.phone, p.buyer?.name, p.quantity, p.createdAt ? formatStamp(p.createdAt) : "", p.issueError, p.merchant?.code, p.merchant?.name]);
   }
   return csvText(rows);
 }

@@ -11,6 +11,7 @@ import type { StatusResult } from "./providers/types";
 import { ownerIsActive } from "./accounts";
 import { closedReason } from "./eventTiming";
 import { normaliseTransactionId } from "./merchant";
+import { paidMerchant } from "./merchantProfiles";
 import { emailConfigured, maskedEmail, validEmail } from "./email";
 import { routeFor, smsRoutes } from "./sms/routes";
 import { isMobileIn, mobileHint } from "./sms/countries";
@@ -326,8 +327,9 @@ export interface StartRequest {
   /** The country code of `ticketPhone` when it is not the payment method's own country (it needs an SMS route). */
   ticketCountry?: unknown;
   buyer?: { name?: string; email?: string };
-  /** Merchant code payments only. */
+  /** Merchant code payments only: the transaction ID, and which merchant was paid (optional while there is one). */
   transactionId?: unknown;
+  merchantId?: unknown;
   /** Set by the agent route, never by a buyer's request. */
   direct?: boolean;
 }
@@ -395,7 +397,10 @@ export async function startPayment(r: StartRequest): Promise<{ code: number; bod
   const quantity = normaliseQuantity(r.quantity);
 
   let transactionId: string | null = null;
+  let merchant: Awaited<ReturnType<typeof paidMerchant>> = null;
   if (provider.id === "merchant") {
+    merchant = await paidMerchant(r.merchantId);
+    if (!merchant) return badRequest("Choose the merchant code that was paid");
     transactionId = normaliseTransactionId(r.transactionId);
     if (!transactionId) return badRequest("Enter the transaction ID from your payment message");
     if (await paymentModel.exists({ claimedTransactionId: transactionId })) return { code: 409, body: { errorMessage: USED_ID } };
@@ -436,7 +441,7 @@ export async function startPayment(r: StartRequest): Promise<{ code: number; bod
       reserved: typeof pkg.capacity === "number",
       buyer: r.buyer ? { name: r.buyer.name, email: buyerEmail } : undefined,
       payload: { description },
-      ...(transactionId ? { transactionId, claimedTransactionId: transactionId, direct: Boolean(r.direct) } : {}),
+      ...(transactionId ? { merchant: merchant!, transactionId, claimedTransactionId: transactionId, direct: Boolean(r.direct) } : {}),
     });
   } catch (err: any) {
     // The seats go back if the record could not be written, such as an ID entered twice at once.

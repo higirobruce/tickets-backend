@@ -17,8 +17,8 @@ export interface PaymentProvider {
   phone: PhoneRule | null;
   /** Who can use it, shown beside the label. */
   note?: string;
-  /** For payments the buyer makes themselves: the code to pay and the steps to follow. */
-  instructions?: { code: string; steps: string[] };
+  /** For payments the buyer makes themselves: the steps to follow. */
+  instructions?: { steps: string[] };
   lookup?(phone: string): Promise<{ ok: true; name?: string } | { ok: false; reason: string }>;
   start(input: StartInput): Promise<StartResult>;
   status(payment: any): Promise<StatusResult>;

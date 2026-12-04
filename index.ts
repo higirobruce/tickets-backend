@@ -7,6 +7,7 @@ import { ProviderConfigError } from "./services/providers/types";
 import { smsRoutes } from "./services/sms/routes";
 import { fillMissingSlugs } from "./services/slugs";
 import { assignExistingStaff } from "./services/team";
+import { adoptConfiguredMerchant } from "./services/merchantProfiles";
 import { eventModel } from "./models/events";
 import { purgeOldBadgePhotos } from "./services/badgePhotos";
 import { emailConfigured, startOutbox } from "./services/outbox";
@@ -56,6 +57,11 @@ db.once("open", async () => {
     if (assigned) console.log(`Assigned ${assigned} gate account(s) to their current events`);
   } catch (err) {
     console.error("Could not assign gate accounts to events:", err);
+  }
+  try {
+    if (await adoptConfiguredMerchant()) console.log("Made a merchant from TIKMONEY_MERCHANT_CODE; name it on the Merchants page");
+  } catch (err) {
+    console.error("Could not make a merchant from TIKMONEY_MERCHANT_CODE:", err);
   }
 });
 

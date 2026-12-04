@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { api, registerAndLogin, registerOrganiser, eventBody, dbId } from "./helpers";
+import { api, registerAndLogin, registerOrganiser, eventBody, dbId, seedDesk } from "./helpers";
 import { paymentModel } from "../models/payments";
 import { contains, digitsOf, pageOf } from "../services/paging";
 
@@ -33,7 +33,8 @@ async function world() {
   const make = async (title: string) => (await api().post("/events").set(bearer(owner.token)).send(eventBody({ title, packages: [{ title: "Regular", price: 5000, currency: "BIF" }] }))).body;
   const mine = await make("Lake Party");
   const other = await make("Hill Concert");
-  const res = await api().post("/users/staff").set(bearer(admin.token)).send({ firstName: "Ange", email: "agent@example.com", password: PASSWORD, role: "agent", events: [mine._id] });
+  const desk = await seedDesk();
+  const res = await api().post("/users/staff").set(bearer(admin.token)).send({ firstName: "Ange", email: "agent@example.com", password: PASSWORD, role: "agent", events: [mine._id], ...desk });
   expect(res.status).toBe(201);
   const agent = (await api().post("/users/login").send({ username: "agent@example.com", password: PASSWORD })).body.token as string;
   const rows: any[] = [];
@@ -41,6 +42,7 @@ async function world() {
     rows.push({
       refId: `ref-${event.title.slice(0, 1)}-${String(i).padStart(2, "0")}`,
       provider: "merchant",
+      merchant: { _id: desk.merchants[0], code: "778899", name: "Merchant 778899" },
       status: "PENDING",
       transactionId: `TX-${event.title.slice(0, 1)}${1000 + i}`,
       amount: 5000,

@@ -4,7 +4,7 @@ import { roleOf } from "../middleware/auth";
 import { userModel } from "../models/users";
 import { eventModel } from "../models/events";
 import { ticketModel } from "../models/tickets";
-import { api, registerAndLogin, registerOrganiser, eventBody, seedEvent, dbId } from "./helpers";
+import { api, registerAndLogin, registerOrganiser, eventBody, seedEvent, dbId, seedDesk } from "./helpers";
 
 vi.mock("../services/sms", () => ({ default: vi.fn() }));
 
@@ -22,7 +22,7 @@ async function world() {
   const events = { a: await make(one, "A"), b: await make(one, "B"), c: await make(two, "C"), d: await make(two, "D") };
   await ticketModel.create(Object.values(events).map((e: any, i) => ({ number: i + 1, qrCode: "x", event: dbId(e._id) })));
   const add = async (token: string, email: string, over: any = {}) => {
-    const res = await api().post("/users/staff").set(bearer(token)).send(person(email, over));
+    const res = await api().post("/users/staff").set(bearer(token)).send(person(email, { ...(over.role === "agent" ? await seedDesk() : {}), ...over }));
     return { res, id: res.body._id as string, token: res.status === 201 ? await login(email) : "" };
   };
   /** Which of tickets 1 to 4 this login may look up at the gate. */
@@ -209,7 +209,6 @@ describe("the All events option", () => {
 
   it("an agent with all events handles any event's merchant payment", async () => {
     process.env.PAYMENT_PROVIDERS = "mock";
-    process.env.TIKMONEY_MERCHANT_CODE = "778899";
     const { resetProviders } = await import("../services/providers/registry");
     resetProviders();
     try {
@@ -229,7 +228,6 @@ describe("the All events option", () => {
       expect((await send(theirs, "ALL-0002", "79000222")).status).toBe(202);
       expect((await api().get("/agent/payments").set(bearer(plain.token))).body.payments).toEqual([]);
     } finally {
-      delete process.env.TIKMONEY_MERCHANT_CODE;
       resetProviders();
     }
   });

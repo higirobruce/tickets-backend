@@ -15,12 +15,6 @@ let cache: Map<string, PaymentProvider> | null = null;
 
 /** Reads the enabled provider ids from env so deployments choose providers without code changes. */
 export function enabledProviderIds(): string[] {
-  const ids = listedProviderIds();
-  // The merchant code switches itself on as soon as the code is set.
-  return process.env.TIKMONEY_MERCHANT_CODE?.trim() && !ids.includes("merchant") ? [...ids, "merchant"] : ids;
-}
-
-function listedProviderIds(): string[] {
   const raw = process.env.PAYMENT_PROVIDERS;
   if (raw === undefined || raw.trim() === "") {
     return process.env.PAYMENTS_MODE === "mock" ? ["mock"] : ["momo"];
@@ -47,7 +41,8 @@ export function enabledProviders(): PaymentProvider[] {
 
 /** Returns undefined for a provider that is not enabled, so callers can reject it cleanly. */
 export function getProvider(id: string): PaymentProvider | undefined {
-  return enabledProviders().find((p) => p.id === id);
+  // Merchant codes need no setting: whether they can be used depends on there being a merchant on file.
+  return enabledProviders().find((p) => p.id === id) ?? (id === "merchant" ? merchantProvider() : undefined);
 }
 
 /** An empty currencies list means the provider accepts any currency. */

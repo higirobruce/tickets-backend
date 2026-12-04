@@ -1,7 +1,7 @@
-import { PaymentProvider, ProviderConfigError, StatusResult } from "./types";
+import { PaymentProvider, StatusResult } from "./types";
 
 const DEFAULT_STEPS = [
-  "Send {amount} to TikMoney merchant code {code}.",
+  "Send {amount} to the TikMoney merchant code {code}.",
   "Keep the confirmation message: it shows the transaction ID.",
   "Enter your phone number and that transaction ID below.",
 ];
@@ -13,18 +13,16 @@ function steps() {
 }
 
 /**
- * Payment to the TikMoney merchant code. Nothing tells this server that money arrived: the buyer gives
+ * Payment to a TikMoney merchant code (the merchants an admin keeps; offered while there is one). Nothing tells this server that money arrived: the buyer gives
  * the transaction ID, and an agent confirms it against the merchant records (services/merchant).
  * So a payment stays pending until someone has decided.
  */
 export function merchantProvider(): PaymentProvider {
-  const code = process.env.TIKMONEY_MERCHANT_CODE?.trim();
-  if (!code) throw new ProviderConfigError("The merchant code needs TIKMONEY_MERCHANT_CODE");
   return {
     id: "merchant",
     label: "TikMoney Merchant code",
     note: "for all telecoms",
-    instructions: { code, steps: steps() },
+    instructions: { steps: steps() },
     currencies: ["BIF"],
     phone: { countryCode: "257", pattern: "^[67]\\d{7}$", hint: "8 digits starting with 6 or 7" },
     start: async () => ({ outcome: "pending", raw: {} }),

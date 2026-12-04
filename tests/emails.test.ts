@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, beforeAll, afterAll, vi } from "vitest";
 import sendMessage from "../services/sms";
-import { api, registerAndLogin, registerOrganiser, eventBody } from "./helpers";
+import { api, registerAndLogin, registerOrganiser, eventBody, seedDesk } from "./helpers";
 import { mailbox } from "./mailbox";
 import { emailModel } from "../models/emails";
 import { ticketModel } from "../models/tickets";
@@ -17,7 +17,6 @@ const mail = mailbox();
 
 beforeAll(() => {
   process.env.PAYMENTS_MODE = "mock";
-  process.env.TIKMONEY_MERCHANT_CODE = "778899";
   process.env.PAYMENT_PROVIDERS = "mock,merchant";
   resetProviders();
   mail.on();
@@ -440,6 +439,7 @@ describe("the other emails", () => {
   });
 
   it("tells a buyer whose merchant payment was refused", async () => {
+    await seedDesk();
     const admin = await registerAndLogin("admin@example.com");
     const owner = await registerOrganiser("owner@example.com");
     const { body: event } = await api().post("/events").set(bearer(owner.token)).send(eventBody({ title: "Buja Fest", packages: [{ title: "VIP", price: 5000, currency: "BIF" }] }));

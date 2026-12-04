@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from "vitest";
 import sendMessage from "../services/sms";
-import { api, registerAndLogin, registerOrganiser, eventBody, dbId } from "./helpers";
+import { api, registerAndLogin, registerOrganiser, eventBody, dbId, seedDesk } from "./helpers";
 import { ticketModel } from "../models/tickets";
 import { paymentModel } from "../models/payments";
 import { eventModel } from "../models/events";
@@ -13,11 +13,12 @@ const smsMock = sendMessage as unknown as ReturnType<typeof vi.fn>;
 const bearer = (t: string) => ({ Authorization: `Bearer ${t}` });
 const env = { ...process.env };
 
-beforeAll(() => { process.env.PAYMENTS_MODE = "mock"; process.env.TIKMONEY_MERCHANT_CODE = "778899"; process.env.PAYMENT_PROVIDERS = "mock,merchant"; resetProviders(); });
+beforeAll(() => { process.env.PAYMENTS_MODE = "mock"; process.env.PAYMENT_PROVIDERS = "mock,merchant"; resetProviders(); });
 afterAll(() => { process.env = { ...env }; resetProviders(); resetSmsRoutes(); });
 beforeEach(() => { smsMock.mockReset(); });
 
 async function world() {
+  await seedDesk();
   const admin = await registerAndLogin("admin@example.com");
   const owner = await registerOrganiser("owner@example.com");
   const rival = await registerOrganiser("rival@example.com");

@@ -16,6 +16,7 @@ import sendMessage from "../services/sms";
 import { webUrl } from "../services/tickets";
 import { AccountStatus, BLOCKED_MESSAGES, accountPhone, blockedReason, statusOf } from "../services/accounts";
 import { TEAM_ROLES, assignableEvents } from "../services/team";
+import { agentAssignment } from "../services/merchantProfiles";
 
 const RESET_TTL_MS = 60 * 60 * 1000;
 const CODE_TTL_MS = 15 * 60 * 1000;
@@ -48,7 +49,7 @@ async function allowFirstUserOrAdmin(req: Request, res: Response, next: NextFunc
 
 type AccountResult = { status: number; body: any };
 
-async function createAccount(body: any, role: string, organiser?: string, status: AccountStatus = "active", events: string[] = [], allEvents = false): Promise<AccountResult> {
+async function createAccount(body: any, role: string, organiser?: string, status: AccountStatus = "active", events: string[] = [], allEvents = false, desk?: { pointOfSale: string; merchants: string[] }): Promise<AccountResult> {
   const { lastName, firstName, email, password, phoneNumber, organisation } = body || {};
   if (!email || !password || !firstName) {
     return { status: 400, body: { errorMessage: "firstName, email and password are required" } };
@@ -72,6 +73,7 @@ async function createAccount(body: any, role: string, organiser?: string, status
       status,
       events: TEAM_ROLES.includes(role) ? events : undefined,
       allEvents: TEAM_ROLES.includes(role) && allEvents ? true : undefined,
+      ...desk,
     });
     return { status: 201, body: user };
   } catch (err: any) {
@@ -119,7 +121,14 @@ router.post("/staff", ensureUserAuthorized, requireRole("organiser", "admin"), a
   if (!events) return res.status(400).send({ errorMessage: CHOOSE_EVENTS });
   const all = allEventsOf(req.body?.allEvents);
   if (all === null) return res.status(400).send({ errorMessage: ALL_EVENTS });
-  const result = await createAccount(req.body, role, organiser, "active", events, all);
+  // An agent is created at a point of sale, with the merchant codes they handle.
+  let desk: { pointOfSale: string; merchants: string[] } | undefined;
+  if (role === "agent") {
+    const assignment = await agentAssignment(req.body);
+    if ("error" in assignment) return res.status(400).send({ errorMessage: assignment.error });
+    desk = assignment;
+  }
+  const result = await createAccount(req.body, role, organiser, "active", events, all, desk);
   res.status(result.status).send(result.status === 201 ? publicUser(result.body) : result.body);
 });
 
@@ -147,6 +156,16 @@ router.put("/staff/:id/events", ensureUserAuthorized, requireRole("organiser", "
   await userModel.updateOne({ _id: member._id }, { $set: set });
   const saved = await userModel.findById(member._id).select("events allEvents");
   res.send({ events: saved!.events ?? [], allEvents: Boolean(saved!.allEvents) });
+});
+
+/** Moves an agent to another point of sale, or changes their merchant codes. */
+router.put("/staff/:id/desk", ensureUserAuthorized, requireRole("admin"), async (req, res) => {
+  const member = await teamMember(req);
+  if (!member || member.role !== "agent") return res.status(404).send({ errorMessage: "Agent not found" });
+  const assignment = await agentAssignment(req.body);
+  if ("error" in assignment) return res.status(400).send({ errorMessage: assignment.error });
+  await userModel.updateOne({ _id: member._id }, { $set: assignment });
+  res.send(assignment);
 });
 
 router.delete("/staff/:id", ensureUserAuthorized, requireRole("organiser", "admin"), async (req, res) => {

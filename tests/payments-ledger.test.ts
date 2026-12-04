@@ -58,9 +58,9 @@ describe("the payment ledger's filters, counts and export", () => {
     expect(res.status).toBe(200);
     expect(res.headers["content-type"]).toContain("text/csv");
     const lines = res.text.trim().split("\n");
-    expect(lines[0]).toBe("reference,transaction_id,event,package,provider,status,amount,currency,phone,buyer,quantity,created_at,issue_error");
+    expect(lines[0]).toBe("reference,transaction_id,event,package,provider,status,amount,currency,phone,buyer,quantity,created_at,issue_error,merchant_code,merchant_name");
     expect(lines).toHaveLength(2);
-    expect(lines[1]).toBe("a,,Jazz Night,VIP,mock,SUCCESSFUL,5000,BIF,25779000000,'=cmd|' /C calc'!A0,1,2030-01-01 12:00,");
+    expect(lines[1]).toBe("a,,Jazz Night,VIP,mock,SUCCESSFUL,5000,BIF,25779000000,'=cmd|' /C calc'!A0,1,2030-01-01 12:00,,,");
     expect(res.text).not.toContain("must-not-leak");
     const everything = await api().get("/admin/payments.csv").set(bearer(w.token));
     expect(everything.text.trim().split("\n")).toHaveLength(5);

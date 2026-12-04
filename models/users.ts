@@ -39,6 +39,9 @@ export const userSchema = new mongoose.Schema(
     events: { type: [{ type: mongoose.Types.ObjectId, ref: "events" }], default: undefined },
     /** Gate staff and agents only: every event, new ones included. An organiser's staff get that organiser's events. */
     allEvents: { type: Boolean, default: undefined },
+    /** Agents: the one place they sell at, and the merchant codes they confirm payments for. */
+    pointOfSale: { type: mongoose.Types.ObjectId, ref: "points_of_sale" },
+    merchants: { type: [{ type: mongoose.Types.ObjectId, ref: "merchants" }], default: undefined },
     organisation: String,
     /** For gate staff created by an organiser: the organiser whose events they may scan. */
     organiser: { type: mongoose.Types.ObjectId, ref: "users" },

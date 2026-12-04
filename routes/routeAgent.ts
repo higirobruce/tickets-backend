@@ -4,24 +4,47 @@ import { ensureUserAuthorized, requireRole, AuthUser } from "../middleware/auth"
 import { paymentModel, PaymentStatuses } from "../models/payments";
 import { eventModel } from "../models/events";
 import { userModel } from "../models/users";
+import { merchantModel, pointOfSaleModel } from "../models/merchants";
 import { ticketModel } from "../models/tickets";
 import { seesEveryEvent, workableEventIds } from "../services/access";
 import { approvePayment, rejectPayment, normaliseTransactionId } from "../services/merchant";
 import { normaliseQuantity, startPayment } from "../services/payments";
 import { ticketRef } from "../services/ticketCodes";
+import { merchantList, merchantView } from "../services/merchantProfiles";
 import { contains, digitsOf, pageOf, searchText } from "../services/paging";
 import { fail } from "./routePayments";
 
-/** Merchant code payments, for agents (their assigned events) and admins (every event). */
+/** Merchant code payments, for agents (their merchant codes, on their assigned events) and admins (everything). */
 const router = Router();
 router.use(ensureUserAuthorized, requireRole("agent", "admin"));
 
 const NOT_YOURS = "You are not assigned to this event";
+const NOT_YOUR_CODE = "This merchant code is not one of yours";
 
 async function mayHandle(user: AuthUser, eventId: unknown) {
   if (seesEveryEvent(user)) return true;
   return (await workableEventIds(user)).some((id) => String(id) === String(eventId));
 }
+
+const mayTake = (user: AuthUser, merchantId: unknown) => seesEveryEvent(user) || Boolean(user.merchants?.includes(String(merchantId)));
+
+/** The payments a person works on: for an agent, those to their merchant codes for their events. */
+async function scopeOf(user: AuthUser) {
+  if (seesEveryEvent(user)) return {};
+  const codes = (user.merchants || []).map((id) => new mongoose.Types.ObjectId(id));
+  return { event: { $in: await workableEventIds(user) }, "merchant._id": { $in: codes } };
+}
+
+/** The codes the caller may record payments to, and where an agent sells. */
+router.get("/desk", async (req, res) => {
+  if (seesEveryEvent(req.user!)) return res.send({ merchants: await merchantList() });
+  const [merchants, me] = await Promise.all([
+    merchantModel.find({ _id: { $in: req.user!.merchants || [] } }).sort({ name: 1, _id: 1 }),
+    userModel.findById(req.user!._id).select("pointOfSale"),
+  ]);
+  const place = me?.pointOfSale ? await pointOfSaleModel.findById(me.pointOfSale) : null;
+  res.send({ merchants: merchants.map(merchantView), pointOfSale: place ? { name: place.name, address: place.address } : null });
+});
 
 /** What an agent needs to find a payment in the merchant records, and what was decided about it. */
 async function describe(payments: any[]) {
@@ -47,6 +70,7 @@ async function describe(payments: any[]) {
       ticketPhone: p.ticketPhone,
       quantity: p.quantity,
       package: p.ticketPackage?.title,
+      merchant: p.merchant ? { code: p.merchant.code, name: p.merchant.name } : null,
       event: event ? { title: event.title, date: event.date } : null,
       buyer: p.buyer?.name,
       createdAt: p.createdAt,
@@ -63,7 +87,7 @@ async function describe(payments: any[]) {
 /** `view=waiting` is the queue, oldest first; `view=done` is what was decided, newest first. A page at a time, with search. */
 router.get("/payments", async (req, res) => {
   const done = req.query.view === "done";
-  const scope = seesEveryEvent(req.user!) ? {} : { event: { $in: await workableEventIds(req.user!) } };
+  const scope = await scopeOf(req.user!);
   const status = done
     ? { $in: [PaymentStatuses.successful, PaymentStatuses.failed, PaymentStatuses.expired] }
     : { $in: [PaymentStatuses.pending, PaymentStatuses.issuing] };
@@ -77,6 +101,8 @@ router.get("/payments", async (req, res) => {
       { refId: contains(text) },
       { "buyer.name": contains(text) },
       { "ticketPackage.title": contains(text) },
+      { "merchant.code": contains(text) },
+      { "merchant.name": contains(text) },
       { event: { $in: events.map((e) => e._id) } },
       ...(digits ? [{ phone: contains(digits) }] : []),
     ];
@@ -106,11 +132,12 @@ router.get("/payments", async (req, res) => {
   res.send(body);
 });
 
-/** Loads the payment in :refId when it belongs to one of the caller's events. */
+/** Lets the caller act on the payment in :refId when it is for one of their events and to one of their codes. */
 async function guard(req: Request, res: Response, next: NextFunction) {
-  const payment = await paymentModel.findOne({ refId: String(req.params.refId), provider: "merchant" }).select("event");
+  const payment = await paymentModel.findOne({ refId: String(req.params.refId), provider: "merchant" }).select("event merchant");
   if (!payment) return res.status(404).send({ errorMessage: "Unknown payment reference" });
   if (!(await mayHandle(req.user!, payment.event))) return res.status(403).send({ errorMessage: NOT_YOURS });
+  if (!mayTake(req.user!, (payment as any).merchant?._id)) return res.status(403).send({ errorMessage: NOT_YOUR_CODE });
   next();
 }
 
@@ -135,11 +162,13 @@ router.post("/payments/:refId/reject", guard, async (req, res, next) => {
 
 /** A buyer who called or came in person: the agent has seen the money, and records and issues in one step. */
 router.post("/register", async (req, res, next) => {
-  const { eventId, packageId, quantity, phone, transactionId, amount, buyer } = req.body || {};
+  const { eventId, packageId, quantity, phone, transactionId, amount, buyer, merchantId } = req.body || {};
   try {
     if (!mongoose.Types.ObjectId.isValid(String(eventId)) || !(await mayHandle(req.user!, eventId))) {
       return res.status(403).send({ errorMessage: NOT_YOURS });
     }
+    if (!merchantId || !mongoose.Types.ObjectId.isValid(String(merchantId))) return res.status(400).send({ errorMessage: "Choose the merchant code that was paid" });
+    if (!mayTake(req.user!, merchantId)) return res.status(403).send({ errorMessage: NOT_YOUR_CODE });
     const event = await eventModel.findById(String(eventId));
     const pkg: any = event?.packages?.find((p: any) => String(p._id) === String(packageId));
     if (!pkg) return res.status(400).send({ errorMessage: "Choose a ticket package" });
@@ -149,7 +178,7 @@ router.post("/register", async (req, res, next) => {
     }
     if (!normaliseTransactionId(transactionId)) return res.status(400).send({ errorMessage: "Enter the transaction ID from the payment" });
 
-    const started = await startPayment({ provider: "merchant", eventId, packageId, quantity, phone, buyer, transactionId, direct: true });
+    const started = await startPayment({ provider: "merchant", eventId, packageId, quantity, phone, buyer, transactionId, merchantId, direct: true });
     if (started.code !== 202) return res.status(started.code).send(started.body);
     const result = await approvePayment(started.body.refId, req.user!, amount);
     res.status(result.code).send(result.body);

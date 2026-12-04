@@ -40,6 +40,8 @@ export const paymentSchema = new mongoose.Schema(
     buyer: { name: String, email: String },
     /** When the stale sweep last asked the provider about this payment; throttles re-verification. */
     lastVerifiedAt: Date,
+    /** Merchant code payments: the merchant paid, as it was then, so a later change does not rewrite history. */
+    merchant: { type: new mongoose.Schema({ code: String, name: String }) },
     /** Merchant code payments: the transaction ID the money was sent with. */
     transactionId: String,
     /** The same ID while the payment is waiting or paid, so one transaction can be used only once. */

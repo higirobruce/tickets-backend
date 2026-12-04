@@ -2,7 +2,7 @@ import fs from "fs";
 import path from "path";
 import sharp from "sharp";
 import { describe, it, expect, vi } from "vitest";
-import { api, registerAndLogin, registerOrganiser, eventBody, dbId } from "./helpers";
+import { api, registerAndLogin, registerOrganiser, eventBody, dbId, seedDesk } from "./helpers";
 import { badgeModel, badgeScanModel } from "../models/badges";
 import { eventModel } from "../models/events";
 import { parseCsv } from "../services/badgeImport";
@@ -23,7 +23,7 @@ async function world() {
   const event = await make(owner.token, "Buja Fest 2025");
   const other = await make(owner.token, "Second Night");
   const addStaff = async (email: string, events: string[], role?: string) => {
-    const res = await api().post("/users/staff").set(bearer(admin.token)).send({ firstName: "Gate", email, password: PASSWORD, events, ...(role ? { role } : {}) });
+    const res = await api().post("/users/staff").set(bearer(admin.token)).send({ firstName: "Gate", email, password: PASSWORD, events, ...(role ? { role } : {}), ...(role === "agent" ? await seedDesk() : {}) });
     expect(res.status).toBe(201);
     return (await api().post("/users/login").send({ username: email, password: PASSWORD })).body.token as string;
   };
