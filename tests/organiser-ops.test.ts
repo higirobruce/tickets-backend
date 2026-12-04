@@ -24,7 +24,7 @@ describe("complimentary tickets", () => {
   it("an organiser can issue free tickets for their own event, with an SMS when a phone is given", async () => {
     const { owner, event } = await organiserWithEvent();
     const res = await api().post(`/events/${event._id}/complimentary`).set(bearer(owner.token))
-      .send({ packageId: event.packages[1]._id, quantity: 2, phone: "250788000777", note: "Press" });
+      .send({ email: "guest@example.com", packageId: event.packages[1]._id, quantity: 2, phone: "250788000777", note: "Press" });
     expect(res.status).toBe(201);
     expect(res.body).toHaveLength(2);
     expect(res.body[0].ticketPackage.title).toBe("VIP");
@@ -36,18 +36,29 @@ describe("complimentary tickets", () => {
     expect(dash.body.totals.revenue).toEqual([]);
   });
 
+  it("need an email address to be sent to", async () => {
+    const owner = await registerOrganiser("owner@example.com");
+    const { body: event } = await api().post("/events").set(bearer(owner.token)).send(eventBody());
+    for (const email of [undefined, "", "guest@nowhere"]) {
+      const res = await api().post(`/events/${event._id}/complimentary`).set(bearer(owner.token)).send({ packageId: event.packages[0]._id, quantity: 1, phone: "25779000111", email });
+      expect(res.status, String(email)).toBe(400);
+      expect(res.body.errorMessage).toMatch(/email/i);
+    }
+    expect((await api().get(`/events/${event._id}/tickets`).set(bearer(owner.token))).body.total).toBe(0);
+  });
+
   it("complimentary tickets count against capacity and respect it", async () => {
     const { owner, event } = await organiserWithEvent("o@example.com", { packages: [{ title: "Regular", price: 5000, capacity: 2 }] });
-    const ok = await api().post(`/events/${event._id}/complimentary`).set(bearer(owner.token)).send({ packageId: event.packages[0]._id, quantity: 2 });
+    const ok = await api().post(`/events/${event._id}/complimentary`).set(bearer(owner.token)).send({ email: "guest@example.com", packageId: event.packages[0]._id, quantity: 2 });
     expect(ok.status).toBe(201);
-    const over = await api().post(`/events/${event._id}/complimentary`).set(bearer(owner.token)).send({ packageId: event.packages[0]._id, quantity: 1 });
+    const over = await api().post(`/events/${event._id}/complimentary`).set(bearer(owner.token)).send({ email: "guest@example.com", packageId: event.packages[0]._id, quantity: 1 });
     expect(over.status).toBe(409);
   });
 
   it("another organiser gets 403", async () => {
     const { event } = await organiserWithEvent();
     const other = await registerOrganiser("other@example.com");
-    expect((await api().post(`/events/${event._id}/complimentary`).set(bearer(other.token)).send({ packageId: event.packages[0]._id, quantity: 1 })).status).toBe(403);
+    expect((await api().post(`/events/${event._id}/complimentary`).set(bearer(other.token)).send({ email: "guest@example.com", packageId: event.packages[0]._id, quantity: 1 })).status).toBe(403);
   });
 });
 

@@ -82,9 +82,9 @@ export interface IssueOptions {
 }
 
 /**
- * Creates `quantity` tickets, waits for every save, then sends one SMS per
- * ticket when there is a phone to send to, and one email with all of them when
- * the buyer gave an address. Returns the saved documents.
+ * Creates `quantity` tickets, waits for every save, then sends each ticket on its
+ * own: by SMS when there is a phone to send to, and by email when the buyer has
+ * an address. Returns the saved documents.
  */
 export async function issueTickets(options: IssueOptions) {
   const quantity = Math.max(1, Math.floor(Number(options.quantity) || 1));
@@ -116,7 +116,7 @@ export async function issueTickets(options: IssueOptions) {
       sendMessage(phone, ticketSms(eventDoc, ticket, options.ticketPackage, language), "TIKEVENTZ", { ticket: ticket._id });
     }
   }
-  // One email for the whole order. It goes through the outbox, so this never waits for a mail server.
+  // One email per ticket too. They go through the outbox, so this never waits for a mail server.
   const email = validEmail(options.buyer?.email);
   if (email) await emailTickets(email, saved, eventDoc, { name: options.buyer?.name, phone });
 

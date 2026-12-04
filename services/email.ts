@@ -2,11 +2,13 @@ import { emailModel, EmailStatuses } from "../models/emails";
 import { userModel } from "../models/users";
 import { routeFor } from "./sms/routes";
 import { queueEmail, emailConfigured } from "./outbox";
-import { activatedEmail, newSignupEmail, paymentRejectedEmail, resetEmail, signupReceivedEmail, ticketsEmail, EmailLanguage } from "./emailTemplates";
+import { activatedEmail, newSignupEmail, paymentRejectedEmail, resetEmail, signupReceivedEmail, ticketEmail, EmailLanguage } from "./emailTemplates";
 import { ticketKey } from "./ticketCodes";
 import { webUrl } from "./tickets";
 
 export { emailConfigured };
+
+export const EMAIL_NEEDED = "Enter a valid email address: the tickets are sent to it";
 
 /** An organiser can ask for one ticket's email again this many times, so a typing slip never becomes a flood. */
 export const MAX_EMAIL_RESENDS = 5;
@@ -54,17 +56,20 @@ export interface TicketEmailOptions {
   by?: any;
 }
 
-/** One email for the tickets of an order, each with its QR code and its link. */
+/** One email for each ticket, as with the SMS, so that each can be passed on by itself. */
 export async function emailTickets(to: string, tickets: any[], event: any | null, options: TicketEmailOptions = {}) {
-  if (!tickets.length) return false;
-  const built = ticketsEmail({
-    tickets,
-    event,
-    name: options.name,
-    language: emailLanguage(options.phone),
-    linkFor: (ticket) => `${webUrl()}/tickets/${ticketKey(ticket)}?showOnly=1`,
-  });
-  return queue({ kind: "tickets", to, ...built, tickets: tickets.map((t) => t._id), resend: options.resend, by: options.by });
+  let queued = tickets.length > 0;
+  for (const ticket of tickets) {
+    const built = ticketEmail({
+      ticket,
+      event,
+      name: options.name,
+      language: emailLanguage(options.phone),
+      link: `${webUrl()}/tickets/${ticketKey(ticket)}?showOnly=1`,
+    });
+    queued = (await queue({ kind: "tickets", to, ...built, tickets: [ticket._id], resend: options.resend, by: options.by })) && queued;
+  }
+  return queued;
 }
 
 export async function emailPasswordReset(to: string, link: string, phone?: string | null) {

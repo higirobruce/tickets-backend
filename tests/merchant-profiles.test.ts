@@ -138,7 +138,7 @@ describe("which payments an agent handles", () => {
     await w.addAgent("a@example.com");
     const agent = await login("a@example.com");
     const register = (merchantId: any) => api().post("/agent/register").set(bearer(agent))
-      .send({ merchantId, eventId: w.mine._id, packageId: w.mine.packages[0]._id, quantity: 1, phone: "68000222", transactionId: "WALK-9", amount: 5000 });
+      .send({ merchantId, eventId: w.mine._id, packageId: w.mine.packages[0]._id, quantity: 1, phone: "68000222", transactionId: "WALK-9", amount: 5000, buyer: { email: "buyer@example.com" } });
     expect((await register(undefined)).status).toBe(400);
     expect((await register(w.hill._id)).status).toBe(403);
     const ok = await register(w.lake._id);

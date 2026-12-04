@@ -30,7 +30,7 @@ async function world() {
     .send({ provider: "merchant", eventId: event._id, packageId: regular._id, quantity, phone: "79000222", transactionId });
   const decide = (refId: string, decision: "approve" | "reject", amount = 0) =>
     api().post(`/agent/payments/${refId}/${decision}`).set(bearer(admin.token)).send({ amount });
-  const free = (quantity: number) => api().post(`/events/${event._id}/complimentary`).set(bearer(owner.token)).send({ packageId: regular._id, quantity });
+  const free = (quantity: number) => api().post(`/events/${event._id}/complimentary`).set(bearer(owner.token)).send({ email: "guest@example.com", packageId: regular._id, quantity });
   /** Saves the packages as the edit screen does, with this limit on Regular. */
   const limit = (capacity: number | null, title = "Regular") => api().put(`/events/${event._id}`).set(bearer(owner.token))
     .send({ packages: [{ _id: regular._id, title, price: 5000, currency: "BIF", capacity }, { _id: vip._id, title: "VIP", price: 20000, currency: "BIF", capacity: null }] });

@@ -23,7 +23,7 @@ import { countNewLimits, holdSeats, reserveCapacity } from "../services/payments
 import { ticketModel } from "../models/tickets";
 import sendMessage from "../services/sms";
 import { reportsConfigured, ticketDelivery } from "../services/smsReports";
-import { MAX_EMAIL_RESENDS, emailConfigured, emailTickets, ticketEmailInfo, validEmail } from "../services/email";
+import { EMAIL_NEEDED, MAX_EMAIL_RESENDS, emailConfigured, emailTickets, ticketEmailInfo, validEmail } from "../services/email";
 import { formatStamp } from "../services/format";
 import { csvText } from "../services/csv";
 
@@ -138,6 +138,8 @@ router.post("/:id/complimentary", ensureUserAuthorized, async (req, res) => {
   const { packageId, quantity, phone, note, email, name } = req.body || {};
   const pkg: any = (event.packages as any[]).find((p) => String(p._id) === String(packageId));
   if (!pkg) return res.status(400).send({ errorMessage: "Choose a package of this event" });
+  const address = validEmail(email);
+  if (!address) return res.status(400).send({ errorMessage: EMAIL_NEEDED });
   const qty = Math.max(1, Math.min(50, Math.floor(Number(quantity) || 1)));
   const reservation = await reserveCapacity(event._id, pkg._id, qty);
   if (!reservation.ok) {
@@ -149,7 +151,7 @@ router.post("/:id/complimentary", ensureUserAuthorized, async (req, res) => {
       ticketPackage: pkg.toObject ? pkg.toObject() : pkg,
       event: event._id,
       phone,
-      buyer: email || name ? { name, email } : undefined,
+      buyer: { name, email: address },
       complimentary: true,
       note,
     });

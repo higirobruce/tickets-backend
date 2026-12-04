@@ -59,3 +59,6 @@ export function notifyActivated(account: any) {
   if (phone) sendMessage(phone, accountActiveText(languageFor(phone), link), "TIKEVENTZ");
   void emailAccountActive(account.email, link, phone);
 }
+
+/** A name as typed: trimmed, or null when it is not text or too long to be a name. */
+export const textOf = (value: unknown) => (typeof value === "string" && value.trim().length <= 100 ? value.trim() : null);

@@ -12,7 +12,7 @@ async function seed() {
   const owner = await registerOrganiser("owner@example.com");
   const rival = await registerOrganiser("rival@example.com");
   const { body: event } = await api().post("/events").set(bearer(owner.token)).send(eventBody());
-  await api().post(`/events/${event._id}/complimentary`).set(bearer(owner.token)).send({ packageId: event.packages[0]._id, quantity: 5, note: "BANCOBU" });
+  await api().post(`/events/${event._id}/complimentary`).set(bearer(owner.token)).send({ email: "guest@example.com", packageId: event.packages[0]._id, quantity: 5, note: "BANCOBU" });
   const row = (number: number, more: any) => ({ number, code: `PAID000${number}`, qrCode: "x", event: dbId(event._id), ticketPackage: { title: "VIP", price: 1000 }, ...more });
   await ticketModel.create([
     row(1, { payment: { provider: "mock", ref: "r1", amount: 1000, currency: "BIF", phone: "25779000001" } }),

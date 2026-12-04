@@ -28,7 +28,7 @@ describe("stand-ins for database ids", () => {
     // Saving an edit sends package stand-ins back; the packages must keep their identity.
     const saved = await api().put(`/events/${event._id}`).set(auth).send({ packages: event.packages });
     expect(saved.body.packages.map((p: any) => p._id)).toEqual(event.packages.map((p: any) => p._id));
-    const comp = await api().post(`/events/${event._id}/complimentary`).set(auth).send({ packageId: event.packages[1]._id, quantity: 1 });
+    const comp = await api().post(`/events/${event._id}/complimentary`).set(auth).send({ email: "guest@example.com", packageId: event.packages[1]._id, quantity: 1 });
     expect(comp.status).toBe(201);
   });
 

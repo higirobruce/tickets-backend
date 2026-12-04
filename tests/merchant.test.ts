@@ -44,7 +44,7 @@ async function world(capacity = 10) {
   const reject = (refId: string, token = agent.token, reason?: string) => api().post(`/agent/payments/${refId}/reject`).set(bearer(token)).send({ reason });
   const queue = async (token = agent.token, view = "waiting") => (await api().get(`/agent/payments?view=${view}`).set(bearer(token))).body;
   const register = (over: any = {}, token = agent.token, on = event) => api().post("/agent/register").set(bearer(token))
-    .send({ eventId: on._id, packageId: on.packages[0]._id, quantity: 1, phone: "68000222", transactionId: "WALK-1", amount: 5000, merchantId: desk.merchants[0], ...over });
+    .send({ eventId: on._id, packageId: on.packages[0]._id, quantity: 1, phone: "68000222", transactionId: "WALK-1", amount: 5000, merchantId: desk.merchants[0], buyer: { email: "buyer@example.com" }, ...over });
   const sold = async (on = event) => (await eventModel.findById(dbId(on._id)))!.packages[0].sold;
   return { admin, owner, event, other, agent, addAgent, submit, approve, reject, queue, register, sold };
 }
@@ -324,13 +324,24 @@ describe("agents work only on their assigned events", () => {
 describe("an agent registers a buyer who called or came in", () => {
   it("records, issues and sends in one step", async () => {
     const w = await world();
-    const res = await w.register({ quantity: 3, amount: 15000, buyer: { name: "Eric" } });
+    const res = await w.register({ quantity: 3, amount: 15000, buyer: { name: "Eric", email: "eric@example.com" } });
     expect(res.status).toBe(200);
     expect(res.body.tickets).toHaveLength(3);
     expect(smsMock).toHaveBeenCalledTimes(3);
     expect(smsMock.mock.calls[0][0]).toBe("+25768000222");
     const [done] = (await w.queue(w.agent.token, "done")).payments;
     expect(done).toMatchObject({ direct: true, decidedBy: "Ange", transactionId: "WALK-1", amount: 15000, buyer: "Eric" });
+  });
+
+  it("needs an email address for the tickets", async () => {
+    const w = await world();
+    for (const buyer of [undefined, { name: "Eric" }, { email: "" }, { email: "eric@nowhere" }]) {
+      const res = await w.register({ buyer });
+      expect(res.status, JSON.stringify(buyer)).toBe(400);
+      expect(res.body.errorMessage).toMatch(/email/i);
+    }
+    expect(await w.sold()).toBe(0);
+    expect(smsMock).not.toHaveBeenCalled();
   });
 
   it("leaves nothing behind when refused", async () => {

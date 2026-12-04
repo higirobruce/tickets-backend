@@ -3,6 +3,7 @@ import cors from "cors";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import { onlinePayments } from "./services/selling";
+import { emailConfigured } from "./services/outbox";
 import mongoose from "mongoose";
 
 import usersRoute from "./routes/routeUsers";
@@ -113,9 +114,9 @@ app.use(
 // One report per SMS, all from the provider's few addresses: after a busy sale there are many at once.
 app.use("/sms/reports", limiter(6000));
 
-/** Whether buyers can pay on the website, so that its pages say the right thing. */
+/** Whether buyers can pay on the website, and whether tickets can be emailed, so that pages say the right thing. */
 app.get("/selling", (req: Request, res: Response) => {
-  res.send({ online: onlinePayments() });
+  res.send({ online: onlinePayments(), email: emailConfigured() });
 });
 
 app.use("/users", usersRoute);

@@ -189,7 +189,7 @@ describe("sending a ticket's SMS again", () => {
     const w = await world();
     const ticket = await bought(w);
     for (const bad of ["12", "abc", "1234567"]) expect((await resend(w, ticket, w.owner.token, { phone: bad })).status, bad).toBe(400);
-    const [free]: any = (await api().post(`/events/${w.event._id}/complimentary`).set(bearer(w.owner.token)).send({ packageId: w.event.packages[0]._id, quantity: 1, name: "Press" })).body;
+    const [free]: any = (await api().post(`/events/${w.event._id}/complimentary`).set(bearer(w.owner.token)).send({ email: "guest@example.com", packageId: w.event.packages[0]._id, quantity: 1, name: "Press" })).body;
     const none = await resend(w, free, w.owner.token);
     expect(none.status).toBe(400);
     expect(none.body.errorMessage).toMatch(/no phone number/);

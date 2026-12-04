@@ -130,7 +130,7 @@ describe("someone who does not hold a ticket", () => {
       api().get(`/tickets/scan/${ticket.code}`).set(asOwner),
       api().get("/users/me").set(asOwner),
       api().post("/users/login").send({ username: "owner@example.com", password: "pw-123456" }),
-      api().post(`/events/${key}/complimentary`).set(asOwner).send({ packageId: event.packages[0]._id, quantity: 1 }),
+      api().post(`/events/${key}/complimentary`).set(asOwner).send({ email: "guest@example.com", packageId: event.packages[0]._id, quantity: 1 }),
       api().post(`/tickets/scan/${ticket.code}`).set(asOwner),
     ]);
     for (const res of responses) {

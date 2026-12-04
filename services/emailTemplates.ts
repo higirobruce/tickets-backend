@@ -15,14 +15,13 @@ const escape = (text: any) => String(text ?? "").replace(/[&<>"]/g, (c) => ({ "&
 const COPY = {
   fr: {
     hello: (name?: string) => (name ? `Bonjour ${name},` : "Bonjour,"),
-    ticketsFor: "Voici vos billets.",
+    ticketFor: "Voici votre billet.",
     open: "Ouvrir le billet",
     gate: "Montrez le QR code à l'entrée. Une capture d'écran suffit.",
-    once: "Chaque billet a son propre QR code et ne sert qu'une fois. Pour l'offrir à quelqu'un, transférez-lui ce message ou le lien du billet.",
+    once: "Ce billet ne sert qu'une fois. Pour l'offrir à quelqu'un, transférez-lui ce message ou le lien du billet.",
     reply: "Une question ? Répondez simplement à ce message.",
     preheader: "Présentez le QR code à l'entrée.",
     ticketSubject: (ref: string, title: string) => `Votre billet ${ref} pour ${title}`,
-    ticketsSubject: (n: number, title: string) => `Vos ${n} billets pour ${title}`,
     resetSubject: "Réinitialisez votre mot de passe TikEventz",
     resetBody: "Ouvrez le lien ci-dessous pour choisir un nouveau mot de passe. Il ne fonctionne qu'une fois et expire dans une heure.",
     resetButton: "Choisir un nouveau mot de passe",
@@ -37,14 +36,13 @@ const COPY = {
   },
   en: {
     hello: (name?: string) => (name ? `Hello ${name},` : "Hello,"),
-    ticketsFor: "Here are your tickets.",
+    ticketFor: "Here is your ticket.",
     open: "Open ticket",
     gate: "Show the QR code at the gate. A screenshot works too.",
-    once: "Each ticket has its own QR code and works once. To give one to someone, forward them this message or the ticket's link.",
+    once: "This ticket works once. To give it to someone, forward them this email or the ticket's link.",
     reply: "Questions? Just reply to this email.",
     preheader: "Show the QR code at the gate.",
     ticketSubject: (ref: string, title: string) => `Your ticket ${ref} for ${title}`,
-    ticketsSubject: (n: number, title: string) => `Your ${n} tickets for ${title}`,
     resetSubject: "Reset your TikEventz password",
     resetBody: "Open the link below to choose a new password. It works once and expires in one hour.",
     resetButton: "Choose a new password",
@@ -83,55 +81,51 @@ function shell(lang: EmailLanguage, o: { preheader: string; body: string; footer
 const p = (html: string, extra = "") => `<p style="margin:0 0 16px;line-height:1.55;${extra}">${html}</p>`;
 
 interface TicketEmailInput {
-  tickets: any[];
+  ticket: any;
   event: { title?: string; date?: any; location?: string } | null;
   name?: string | null;
   language: EmailLanguage;
-  /** Where the buyer opens a ticket: `${web}/tickets/CODE?showOnly=1`. */
-  linkFor: (ticket: any) => string;
+  /** Where the buyer opens the ticket: `${web}/tickets/CODE?showOnly=1`. */
+  link: string;
 }
 
-/** One email for the whole order: the event once, then each ticket with its own QR code and link. */
-export function ticketsEmail({ tickets, event, name, language: lang, linkFor }: TicketEmailInput): Built {
+/** The email of one ticket: the event, then the ticket with its QR code and link. */
+export function ticketEmail({ ticket, event, name, language: lang, link }: TicketEmailInput): Built {
   const t = COPY[lang];
   const title = event?.title || "TikEventz";
   const when = event?.date ? formatDateTime(event.date, lang === "fr" ? "fr-FR" : "en-GB") : "";
   const where = [when, event?.location].filter(Boolean).join(" · ");
-  const attachments: NonNullable<Built["attachments"]> = [];
-
-  const cards = tickets.map((ticket, i) => {
-    const ref = ticketRef(ticket);
-    const m = typeof ticket.qrCode === "string" && /^data:image\/png;base64,/.test(ticket.qrCode) ? ticket.qrCode.slice("data:image/png;base64,".length) : null;
-    const cid = `qr-${i + 1}`;
-    if (m) attachments.push({ filename: `ticket-${ref}.png`, contentType: "image/png", cid, content: Buffer.from(m, "base64") });
-    return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e6dcee;border-radius:12px;margin:0 0 14px"><tr><td style="padding:16px">
-      <div style="font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:${SOFT}">${escape(ticket.ticketPackage?.title || "")}</div>
-      <div style="font-family:'Courier New',monospace;font-size:26px;font-weight:700;letter-spacing:.06em;margin:4px 0 12px">${escape(ref)}</div>
-      ${m ? `<img src="cid:${cid}" width="180" height="180" alt="QR ${escape(ref)}" style="display:block;width:180px;height:180px;background:#ffffff;border-radius:8px;margin:0 0 14px">` : ""}
-      ${button(t.open, linkFor(ticket))}
-    </td></tr></table>`;
-  });
+  const ref = ticketRef(ticket);
+  const png = typeof ticket.qrCode === "string" && /^data:image\/png;base64,/.test(ticket.qrCode) ? ticket.qrCode.slice("data:image/png;base64,".length) : null;
+  const attachments: NonNullable<Built["attachments"]> = png ? [{ filename: `ticket-${ref}.png`, contentType: "image/png", cid: "qr", content: Buffer.from(png, "base64") }] : [];
 
   const body = `
     <h1 style="margin:0 0 6px;font-size:22px;line-height:1.25">${escape(title)}</h1>
     ${where ? p(escape(where), `color:${SOFT};margin-bottom:18px`) : ""}
-    ${p(`${escape(t.hello(name || undefined))} ${escape(t.ticketsFor)}`)}
-    ${cards.join("")}
+    ${p(`${escape(t.hello(name || undefined))} ${escape(t.ticketFor)}`)}
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e6dcee;border-radius:12px;margin:0 0 14px"><tr><td style="padding:16px">
+      <div style="font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:${SOFT}">${escape(ticket.ticketPackage?.title || "")}</div>
+      <div style="font-family:'Courier New',monospace;font-size:26px;font-weight:700;letter-spacing:.06em;margin:4px 0 12px">${escape(ref)}</div>
+      ${png ? `<img src="cid:qr" width="180" height="180" alt="QR ${escape(ref)}" style="display:block;width:180px;height:180px;background:#ffffff;border-radius:8px;margin:0 0 14px">` : ""}
+      ${button(t.open, link)}
+    </td></tr></table>
     ${p(escape(t.gate), "font-weight:600;margin-top:18px")}`;
 
   const text = [
     title,
     where,
     "",
-    `${t.hello(name || undefined)} ${t.ticketsFor}`,
+    `${t.hello(name || undefined)} ${t.ticketFor}`,
     "",
-    ...tickets.flatMap((ticket) => [`${ticket.ticketPackage?.title ? `${ticket.ticketPackage.title} - ` : ""}${ticketRef(ticket)}`, linkFor(ticket), ""]),
+    `${ticket.ticketPackage?.title ? `${ticket.ticketPackage.title} - ` : ""}${ref}`,
+    link,
+    "",
     t.gate,
     t.once,
   ].filter((line, i, all) => line !== "" || all[i - 1] !== "").join("\n");
 
   return {
-    subject: tickets.length === 1 ? t.ticketSubject(ticketRef(tickets[0]), title) : t.ticketsSubject(tickets.length, title),
+    subject: t.ticketSubject(ref, title),
     text,
     html: shell(lang, { preheader: t.preheader, body, footer: [t.once] }),
     attachments,

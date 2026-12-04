@@ -10,6 +10,7 @@ import { seesEveryEvent, workableEventIds } from "../services/access";
 import { approvePayment, rejectPayment, normaliseTransactionId } from "../services/merchant";
 import { normaliseQuantity, startPayment } from "../services/payments";
 import { ticketRef } from "../services/ticketCodes";
+import { EMAIL_NEEDED, validEmail } from "../services/email";
 import { merchantList, merchantView } from "../services/merchantProfiles";
 import { contains, digitsOf, pageOf, searchText } from "../services/paging";
 import { fail } from "./routePayments";
@@ -177,6 +178,7 @@ router.post("/register", async (req, res, next) => {
       return res.status(400).send({ errorMessage: `The amount received must be exactly ${due.toLocaleString("en-US")} ${pkg.currency}` });
     }
     if (!normaliseTransactionId(transactionId)) return res.status(400).send({ errorMessage: "Enter the transaction ID from the payment" });
+    if (!validEmail(buyer?.email)) return res.status(400).send({ errorMessage: EMAIL_NEEDED });
 
     const started = await startPayment({ provider: "merchant", eventId, packageId, quantity, phone, buyer, transactionId, merchantId, direct: true });
     if (started.code !== 202) return res.status(started.code).send(started.body);

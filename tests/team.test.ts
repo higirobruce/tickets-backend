@@ -355,3 +355,39 @@ describe("scanning for one chosen event", () => {
   });
 });
 
+describe("correcting a team member's details", () => {
+  const edit = (token: string, id: string, body: any) => api().put(`/users/staff/${id}/profile`).set(bearer(token)).send(body);
+
+  it("changes the name and the username they log in with, and nothing else", async () => {
+    const { admin, one, events, add, reach } = await world();
+    const gate = await add(one.token, "gate@example.com", { events: [events.a._id] });
+    const res = await edit(one.token, gate.id, { firstName: " Grace ", lastName: "Gate", email: " Grace@Example.com ", role: "admin", password: "other-pass-1" });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ firstName: "Grace", lastName: "Gate", email: "grace@example.com", role: "staff" });
+    expect(res.body.password).toBeUndefined();
+    expect(await login("grace@example.com")).toBeTruthy();
+    expect(await login("gate@example.com")).toBeFalsy();
+    expect(await reach(gate.token)).toEqual([1]);
+    expect((await edit(admin.token, gate.id, { lastName: "" })).body).toMatchObject({ firstName: "Grace", lastName: "" });
+  });
+
+  it("refuses a missing name, a bad email and another account's email, changing nothing", async () => {
+    const { one, add } = await world();
+    const gate = await add(one.token, "gate@example.com");
+    await add(one.token, "other@example.com");
+    for (const [body, status] of [[{ firstName: " " }, 400], [{ firstName: "x".repeat(101) }, 400], [{ email: "gate@nowhere" }, 400], [{ firstName: "New", email: "other@example.com" }, 409]] as const) {
+      expect((await edit(one.token, gate.id, body)).status, JSON.stringify(body)).toBe(status);
+    }
+    expect(await userModel.findById(dbId(gate.id))).toMatchObject({ firstName: "Team", email: "gate@example.com" });
+  });
+
+  it("is only for those who manage the account", async () => {
+    const { admin, one, two, add } = await world();
+    const gate = await add(one.token, "gate@example.com");
+    const agent = await add(admin.token, "agent@example.com", { role: "agent" });
+    expect((await edit(two.token, gate.id, { firstName: "Taken" })).status).toBe(404);
+    expect((await edit(one.token, agent.id, { firstName: "Taken" })).status).toBe(404);
+    expect((await edit(gate.token, gate.id, { firstName: "Taken" })).status).toBe(403);
+    expect((await edit(admin.token, agent.id, { firstName: "Aline" })).status).toBe(200);
+  });
+});

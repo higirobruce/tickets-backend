@@ -14,7 +14,7 @@ import { validPassword } from "../services/users";
 import { emailAdminsNewSignup, emailConfigured, emailPasswordReset, emailSignupReceived, validEmail } from "../services/email";
 import sendMessage from "../services/sms";
 import { webUrl } from "../services/tickets";
-import { AccountStatus, BLOCKED_MESSAGES, accountPhone, blockedReason, statusOf } from "../services/accounts";
+import { AccountStatus, BLOCKED_MESSAGES, accountPhone, blockedReason, statusOf, textOf } from "../services/accounts";
 import { TEAM_ROLES, assignableEvents } from "../services/team";
 import { agentAssignment } from "../services/merchantProfiles";
 
@@ -173,6 +173,37 @@ router.put("/staff/:id/desk", ensureUserAuthorized, requireRole("admin"), async 
   const number = phoneNumber && { countryCode: String(phoneNumber.countryCode), phone: String(phoneNumber.phone) };
   await userModel.updateOne({ _id: member._id }, { $set: { ...assignment, ...(number && { phoneNumber: number }) } });
   res.send({ ...assignment, ...(number && { phoneNumber: number }) });
+});
+
+/** Corrects a team member's name or email. The email is also their username; the password is not touched. */
+router.put("/staff/:id/profile", ensureUserAuthorized, requireRole("organiser", "admin"), async (req, res) => {
+  const member: any = await teamMember(req);
+  if (!member) return res.status(404).send({ errorMessage: "Staff account not found" });
+  const { firstName, lastName, email } = req.body || {};
+  const refuse = (errorMessage: string) => res.status(400).send({ errorMessage });
+
+  for (const [field, value] of [["firstName", firstName], ["lastName", lastName]] as const) {
+    if (value === undefined) continue;
+    const text = textOf(value);
+    if (text === null) return refuse("Names can be up to 100 characters");
+    if (!text && field === "firstName") return refuse("Enter the first name");
+    member[field] = text;
+  }
+  if (email !== undefined) {
+    const next = validEmail(email);
+    if (!next) return refuse("Enter a valid email address");
+    if (next !== member.email) {
+      member.email = next;
+      member.reset = undefined; // a reset link or code sent for the old address must not still work
+    }
+  }
+  try {
+    await member.save();
+  } catch (err: any) {
+    if (err?.code === 11000) return res.status(409).send({ errorMessage: "An account with this email already exists" });
+    throw err;
+  }
+  res.send({ ...publicUser(member), status: statusOf(member) });
 });
 
 router.delete("/staff/:id", ensureUserAuthorized, requireRole("organiser", "admin"), async (req, res) => {

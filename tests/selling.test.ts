@@ -33,7 +33,7 @@ async function seed() {
 describe("buying while online payment is off", () => {
   it("is the default: no payment method is offered and nothing can be started", async () => {
     const { event } = await seed();
-    expect((await api().get("/selling")).body).toEqual({ online: false });
+    expect((await api().get("/selling")).body).toEqual({ online: false, email: false });
     expect((await api().get("/payments/providers")).body).toEqual([]);
     for (const path of ["/payments/start", "/payments/lookup"]) {
       const res = await api().post(path).send({ provider: "mock", eventId: event._id, phone: "79555123" });
@@ -75,7 +75,7 @@ describe("buying while online payment is off", () => {
     await agent("aline@example.com");
     process.env.ONLINE_PAYMENTS = "on";
     expect((await sellers()).body).toEqual({ online: true, sellers: [] });
-    expect((await api().get("/selling")).body).toEqual({ online: true });
+    expect((await api().get("/selling")).body).toEqual({ online: true, email: false });
   });
 
   it("lets an agent still record a payment and send the ticket", async () => {
@@ -83,7 +83,7 @@ describe("buying while online payment is off", () => {
     await agent("aline@example.com");
     const res = await api().post("/agent/register").set(bearer(adminToken)).send({
       eventId: event._id, packageId: event.packages[0]._id, quantity: 1, phone: "79555123",
-      transactionId: "DESK-1", amount: event.packages[0].price, merchantId: String(zanzi._id),
+      transactionId: "DESK-1", amount: event.packages[0].price, merchantId: String(zanzi._id), buyer: { email: "buyer@example.com" },
     });
     expect(res.status).toBe(200);
     expect(res.body.status).toBe("SUCCESSFUL");

@@ -8,7 +8,7 @@ import { paymentModel, PaymentStatuses } from "../models/payments";
 import { checkPayment, releaseReservation } from "../services/payments";
 import { fail } from "./routePayments";
 import { isComplimentary, isPaid, paidAmount, paidCurrency, revenueByCurrency, Revenue } from "../services/reporting";
-import { notifyActivated, statusOf } from "../services/accounts";
+import { notifyActivated, statusOf, textOf } from "../services/accounts";
 import { ledgerCsv, ledgerPage } from "../services/paymentLedger";
 import { validEmail } from "../services/email";
 
@@ -102,8 +102,6 @@ router.put("/users/:id", async (req, res) => {
 });
 
 /** A required or optional line of text as sent: trimmed, or null when it is not text or is too long. */
-const textOf = (value: unknown) => (typeof value === "string" && value.trim().length <= 100 ? value.trim() : null);
-
 /**
  * Corrects an organiser's own details. Only what is sent changes; the password, role and status are not touched.
  * The email is also their username.

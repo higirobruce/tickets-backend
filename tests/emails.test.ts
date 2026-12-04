@@ -65,37 +65,30 @@ describe("checking an email address", () => {
 });
 
 describe("the ticket email after a purchase", () => {
-  it("is one email for the whole order, with a QR code and a link for each ticket", async () => {
+  it("is one email for each ticket, each with only its own QR code and link", async () => {
     const w = await world();
     const { tickets } = await w.bought({ quantity: 3, buyer: { name: "Jean Claude", email: "  Jean@Example.com " } });
     expect(tickets).toHaveLength(3);
-    expect(mail.sent).toHaveLength(1);
-    const m = mail.sent[0];
-    expect(m.to).toBe("jean@example.com");
-    expect(m.from).toBe("TikEventz <tickets@tikeventz.test>");
-    expect(m.subject).toMatch(/Buja Fest/);
-    expect(m.attachments).toHaveLength(3);
-    for (const a of m.attachments) {
-      expect(a.contentType).toBe("image/png");
-      expect(a.cid).toMatch(/^qr-\d+$/);
-      expect(Buffer.isBuffer(a.content) && a.content.length > 100).toBe(true);
-      expect(m.html).toContain(`cid:${a.cid}`);
+    expect(mail.sent).toHaveLength(3);
+    const codes = tickets.map((t) => String(t.code ?? t.number));
+    for (const [i, m] of mail.sent.entries()) {
+      expect(m.to).toBe("jean@example.com");
+      expect(m.from).toBe("TikEventz <tickets@tikeventz.test>");
+      expect(m.subject).toMatch(/Buja Fest/);
+      expect(m.attachments).toHaveLength(1);
+      expect(m.attachments[0].contentType).toBe("image/png");
+      expect(Buffer.isBuffer(m.attachments[0].content) && m.attachments[0].content.length > 100).toBe(true);
+      expect(m.html).toContain(`cid:${m.attachments[0].cid}`);
+      expect(codes.filter((code) => m.html.includes(code))).toEqual([codes[i]]);
+      expect(m.text).toContain("/tickets/");
+      expect(m.html).toContain("Jean Claude");
     }
-    for (const t of tickets) expect(m.html).toContain(String(t.code ?? t.number));
-    expect(m.text).toContain("/tickets/");
-    expect(m.html).toContain("Jean Claude");
   });
 
   it("is in French for a Burundi number", async () => {
     const w = await world();
     await w.bought({ buyer: { email: "jean@example.com" } });
     expect(mail.sent[0].subject).toMatch(/^Votre billet/);
-  });
-
-  it("says more than one ticket in the subject when the order has several", async () => {
-    const w = await world();
-    await w.bought({ quantity: 2, buyer: { email: "jean@example.com" } });
-    expect(mail.sent[0].subject).toMatch(/^Vos 2 billets/);
   });
 
   it("is in English for a number outside Burundi, and records which tickets it covers", async () => {
