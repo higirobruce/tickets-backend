@@ -14,7 +14,7 @@ import { smsSize } from "../services/sms/templates";
 import { ticketQuery, ticketRef } from "../services/ticketCodes";
 import { inactiveOwners, ownerIsActive } from "../services/accounts";
 import { dateChanges, endOf, eventState, newDatesProblem } from "../services/eventTiming";
-import { reserveCapacity } from "../services/payments";
+import { countNewLimits, holdSeats, reserveCapacity } from "../services/payments";
 import { ticketModel } from "../models/tickets";
 import sendMessage from "../services/sms";
 import { reportsConfigured, ticketDelivery } from "../services/smsReports";
@@ -324,7 +324,9 @@ router.put("/:id", ensureUserAuthorized, async (req, res) => {
   const timing = dateChanges(event, req.body || {});
   if (timing.error) return res.status(400).send({ errorMessage: timing.error });
   Object.assign(updates, timing.set);
+  let waiting: string[] = [];
   if (Array.isArray(updates.packages)) {
+    waiting = await countNewLimits(event, updates.packages);
     const merged = mergePackages(event.packages as any[], updates.packages);
     if (merged.error) return res.status(400).send({ errorMessage: merged.error });
     updates.packages = merged.packages;
@@ -336,6 +338,7 @@ router.put("/:id", ensureUserAuthorized, async (req, res) => {
       { $set: updates },
       { new: true, runValidators: true }
     );
+    await holdSeats(waiting);
     res.send(updated);
   } catch (err) {
     res.status(400).send({ errorMessage: `${err}` });

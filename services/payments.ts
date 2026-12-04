@@ -52,6 +52,48 @@ export async function reserveCapacity(eventId: any, packageId: any, quantity: nu
   return { ok: false as const, remaining: Math.max(0, (now?.capacity ?? 0) - (now?.sold ?? 0)) };
 }
 
+/**
+ * Nothing counts the seats of a package without a limit, so they are counted when it is given one: the
+ * tickets issued and the payments still waiting for theirs. Sets `sold` on those stored packages of `event`
+ * (not saved here) and returns the waiting payments, for `holdSeats` once the limit is saved.
+ */
+export async function countNewLimits(event: any, incoming: any[]): Promise<string[]> {
+  const given = new Set(
+    incoming.filter((p) => p?._id && p.capacity !== undefined && p.capacity !== null && p.capacity !== "").map((p) => String(p._id))
+  );
+  const holding: string[] = [];
+  // An abandoned prompt is left out: the sweep would expire it. Merchant and Lumicash ones may still be paid.
+  const cutoff = new Date(Date.now() - STALE_PENDING_MINUTES * 60 * 1000);
+  for (const pkg of event.packages) {
+    if (typeof pkg.capacity === "number" || !given.has(String(pkg._id))) continue;
+    const waiting = await paymentModel
+      .find({
+        event: event._id,
+        "ticketPackage._id": pkg._id,
+        $or: [
+          { status: PaymentStatuses.issuing },
+          { status: PaymentStatuses.pending, $or: [{ provider: { $in: ["merchant", "lumicash"] } }, { createdAt: { $gte: cutoff } }] },
+        ],
+      })
+      .select("refId quantity");
+    const refIds = waiting.map((p) => p.refId);
+    // A payment part-way through issuing counts by its quantity, so its tickets are not counted as well.
+    const issued = await ticketModel.countDocuments({ event: event._id, "ticketPackage._id": pkg._id, momoRef: { $nin: refIds } });
+    pkg.sold = waiting.reduce((sum, p) => sum + (p.quantity || 1), issued);
+    holding.push(...refIds);
+  }
+  return holding;
+}
+
+/** Marks waiting payments as holding seats, so failing gives them back and succeeding does not take them twice. */
+export async function holdSeats(refIds: string[]) {
+  if (!refIds.length) return;
+  await paymentModel.updateMany(
+    { refId: { $in: refIds }, status: { $in: [PaymentStatuses.pending, PaymentStatuses.issuing] } },
+    { $set: { reserved: true } }
+  );
+}
+
 /** Claims the reservation flag first, so concurrent releases of one payment free its seats only once. */
 export async function releaseReservation(payment: any) {
   const claimed = await paymentModel.updateOne({ _id: payment._id, reserved: true }, { $set: { reserved: false } });
