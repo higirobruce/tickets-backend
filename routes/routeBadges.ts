@@ -46,8 +46,9 @@ router.post("/scan", ensureUserAuthorized, gateRoles, gateBadgeMisses, async (re
   const chosen = typeof req.query.event === "string" ? req.query.event : undefined;
   if (chosen && !(await ticketScope(req.user!, chosen))) return res.status(403).send({ errorMessage: NOT_ASSIGNED });
   const code = String(req.body?.code ?? "");
-  const token = tokenFrom(code);
+  // A staff ID is read first: without its dashes a long one (SMF26-SEC-0001) is as long as a badge's code.
   const staffId = staffIdFrom(code);
+  const token = staffId ? null : tokenFrom(code);
   let badge: any = null;
   if (token) badge = await badgeModel.findOne({ token });
   else if (staffId && chosen && mongoose.Types.ObjectId.isValid(chosen)) badge = await badgeModel.findOne({ event: chosen, staffId });

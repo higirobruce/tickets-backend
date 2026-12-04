@@ -104,6 +104,20 @@ describe("roles, zones and staff IDs", () => {
   });
 });
 
+describe("typing a staff ID at the gate", () => {
+  it("finds the badge even when the ID is as long as a QR code", async () => {
+    const w = await world();
+    const a = await w.add("Aline Uwase");
+    // An event with three words in its name gives IDs like SMF26-SEC-0001: twelve characters without dashes.
+    await badgeModel.updateOne({ _id: dbId(a._id) }, { $set: { staffId: "SMF26-SEC-0001" } });
+    for (const code of ["SMF26-SEC-0001", "smf26 sec 0001"]) {
+      const res = await api().post(`/badges/scan?event=${w.event._id}`).set(bearer(w.owner.token)).send({ code });
+      expect(res.status).toBe(200);
+      expect(res.body.badge.fullName).toBe("Aline Uwase");
+    }
+  });
+});
+
 describe("managing badges", () => {
   it("is for the event's organiser and admins only", async () => {
     const w = await world();
