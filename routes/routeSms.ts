@@ -4,7 +4,7 @@ import { applyReport, rightToken } from "../services/smsReports";
 const router = Router();
 
 /**
- * Africa's Talking, Pindo and SMSGate post here what became of each SMS. The address they are given ends with
+ * Africa's Talking, Pindo, SMS.to and SMSGate post here what became of each SMS. The address they are given ends with
  * SMS_REPORT_TOKEN; anything else is told there is nothing here.
  */
 router.post("/reports/:token", async (req, res, next) => {

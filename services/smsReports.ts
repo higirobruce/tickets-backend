@@ -33,6 +33,20 @@ export async function recordSend(to: string, result: SendResult, ticket?: unknow
 /** Pindo's statuses in the words Africa's Talking uses, which are the ones stored. */
 const PINDO_STATUS: Record<string, string> = { DELIVRD: "Success", UNDELIV: "Failed", REJECTED: "Rejected", EXPIRED: "Expired", ACCEPTED: "Sent", UNKNOWN: "Unknown" };
 
+/**
+ * SMS.to's statuses as stored ones. Their EXPIRED means the network never said how it ended, so it is not
+ * called a failure.
+ */
+const SMSTO_STATUS: Record<string, string> = { DELIVERED: "Success", SENT: "Sent", FAILED: "Failed", REJECTED: "Rejected", NO_FUNDS: "Failed", UNSUBSCRIBED: "Rejected", EXPIRED: "Unknown" };
+
+/** A report in SMS.to's shape (`messageId`) put the way the others arrive. */
+function fromSmsTo(body: any) {
+  const given = text(body.status, 40);
+  // These two say why by themselves when no words come with them.
+  const code = given === "NO_FUNDS" || given === "UNSUBSCRIBED" ? given : undefined;
+  return { id: body.messageId, status: SMSTO_STATUS[given] || given, failureReason: code || body.errorMessage, phoneNumber: body.phone };
+}
+
 /** SMSGate's events about a message it sent, as stored statuses. */
 const SMSGATE_STATUS: Record<string, string> = { "sms:sent": "Sent", "sms:delivered": "Success", "sms:failed": "Failed" };
 
@@ -44,7 +58,8 @@ function fromSmsGate(body: any) {
 }
 
 /**
- * Applies one delivery report: SMSGate's (JSON with `event`), Africa's Talking's (a form with `id`) or Pindo's (JSON with `sms_id`).
+ * Applies one delivery report: SMSGate's (JSON with `event`), Africa's Talking's (a form with `id`), Pindo's (JSON with
+ * `sms_id`) or SMS.to's (JSON with `messageId`).
  * False when it lacks what a report must have.
  */
 export async function applyReport(body: any) {
@@ -53,6 +68,8 @@ export async function applyReport(body: any) {
     // Another event of theirs (a reply received, say) is taken and ignored, so the phone does not keep retrying it.
     if (!known) return true;
     body = known;
+  } else if (!body?.id && body?.messageId) {
+    body = fromSmsTo(body);
   }
   const fromPindo = !body?.id && Boolean(body?.sms_id);
   const messageId = text(fromPindo ? body.sms_id : body?.id);

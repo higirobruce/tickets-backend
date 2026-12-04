@@ -1,8 +1,10 @@
 import { africasTalking } from "./africastalking";
 import { pindo } from "./pindo";
 import { smsGate } from "./smsgate";
+import { smsTo } from "./smsto";
 import { send as logSend } from "./log";
 import type { SendResult } from "./result";
+import { reportsConfigured } from "../smsReports";
 
 export type Language = "rw" | "fr" | "rn" | "en";
 
@@ -42,16 +44,28 @@ function legacyRoute(): SmsRoute {
   };
 }
 
+/**
+ * Where a provider that takes the address with each message should report. None until reports are set up
+ * and the API has a public https address.
+ */
+function reportUrl() {
+  const base = (process.env.TICKETS_BCKEND_URL || "").replace(/\/+$/, "");
+  const token = process.env.SMS_REPORT_TOKEN || "";
+  return reportsConfigured() && base.startsWith("https://") ? `${base}/sms/reports/${encodeURIComponent(token)}#json` : undefined;
+}
+
 function countryRoute(countryCode: string): SmsRoute {
   const env = process.env;
   const key = (name: string) => env[`SMS_${countryCode}_${name}`] || undefined;
   const senderId = key("SENDER_ID");
   const provider = (key("PROVIDER") || "africastalking").toLowerCase();
-  // Pindo and SMSGate have keys of their own, so switching provider and back loses nobody's settings.
+  // Pindo, SMS.to and SMSGate have keys of their own, so switching provider and back loses nobody's settings.
   const send = provider === "log"
     ? logSend
     : provider === "pindo"
     ? pindo({ token: key("PINDO_TOKEN"), sender: key("PINDO_SENDER"), credentialEnv: `SMS_${countryCode}_PINDO_TOKEN` })
+    : provider === "smsto"
+    ? smsTo({ apiKey: key("SMSTO_API_KEY"), sender: key("SMSTO_SENDER"), reportUrl: reportUrl(), credentialEnv: `SMS_${countryCode}_SMSTO_API_KEY` })
     : provider === "smsgate"
     ? smsGate({ username: key("SMSGATE_USERNAME"), password: key("SMSGATE_PASSWORD"), credentialEnv: `SMS_${countryCode}_SMSGATE_USERNAME and SMS_${countryCode}_SMSGATE_PASSWORD` })
     : africasTalking({
@@ -62,7 +76,7 @@ function countryRoute(countryCode: string): SmsRoute {
       credentialEnv: `SMS_${countryCode}_USERNAME and SMS_${countryCode}_API_KEY`,
     });
   // The route's sender name is the one of the provider in use; a phone has none.
-  const shown = provider === "pindo" ? key("PINDO_SENDER") : provider === "smsgate" ? undefined : senderId;
+  const shown = provider === "pindo" ? key("PINDO_SENDER") : provider === "smsto" ? key("SMSTO_SENDER") : provider === "smsgate" ? undefined : senderId;
   return { countryCode, language: parseLanguage(countryCode, key("LANG")), senderId: shown, send };
 }
 

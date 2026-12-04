@@ -39,12 +39,14 @@ async function main() {
   const prefix = route.countryCode === "257" && !process.env.SMS_ROUTES ? "SMS_" : `SMS_${route.countryCode}_`;
   const user = process.env[prefix === "SMS_" ? "SMS_API_USERNAME" : `${prefix}USERNAME`];
   const provider = (process.env[`${prefix}PROVIDER`] || "africastalking").toLowerCase();
-  const name = provider === "pindo" ? "Pindo" : provider === "smsgate" ? "SMSGate" : "Africa's Talking";
+  const name = provider === "pindo" ? "Pindo" : provider === "smsto" ? "SMS.to" : provider === "smsgate" ? "SMSGate" : "Africa's Talking";
   console.log(
     provider === "smsgate"
       ? `Route ${route.countryCode}: provider smsgate, login ${process.env[`${prefix}SMSGATE_USERNAME`] && process.env[`${prefix}SMSGATE_PASSWORD`] ? "set" : "(not set)"}, sent from the phone's own number`
       : provider === "pindo"
       ? `Route ${route.countryCode}: provider pindo, token ${process.env[`${prefix}PINDO_TOKEN`] ? "set" : "(not set)"}, sender ${route.senderId || `${PINDO_TEST_SENDER} (none set)`}`
+      : provider === "smsto"
+      ? `Route ${route.countryCode}: provider smsto, API key ${process.env[`${prefix}SMSTO_API_KEY`] ? "set" : "(not set)"}, sender ${route.senderId || "SMS.to's own (none set)"}`
       : `Route ${route.countryCode}: provider ${provider}, username ${user || "(not set)"}, sender ${route.senderId || "Africa's Talking default (none set)"}`
   );
   if (provider === "africastalking" && user === "sandbox") console.log("Sandbox account: the message shows in the Africa's Talking simulator, not on a real phone.");
