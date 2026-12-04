@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { api, registerAndLogin, registerOrganiser, eventBody, dbId } from "./helpers";
 import { ticketModel } from "../models/tickets";
 import { eventModel } from "../models/events";
+import { userModel } from "../models/users";
 
 vi.mock("../services/sms", () => ({ default: vi.fn() }));
 
@@ -169,5 +170,61 @@ describe("organiser limits on ticket routes", () => {
     const ok = await api().post("/tickets/consume/1").set(bearer(a.token));
     expect(ok.status).toBe(200);
     expect(ok.body.status).toBe("consumed");
+  });
+});
+
+describe("an admin editing an organiser", () => {
+  async function setup() {
+    const admin = await registerAndLogin("admin@example.com");
+    const organiser = await registerOrganiser();
+    const path = `/admin/users/${organiser.user._id}/profile`;
+    const edit = (body: object, token = admin.token) => api().put(path).set(bearer(token)).send(body);
+    return { admin, organiser, edit };
+  }
+  const login = (username: string) => api().post("/users/login").send({ username, password: "pw-123456" });
+
+  it("changes the details, and the new email is the new username", async () => {
+    const { organiser, edit } = await setup();
+    const res = await edit({ organisation: " Buja Live ", firstName: "Ann", lastName: "", email: "New@Example.com", phoneNumber: { countryCode: "257", phone: "70000001" } });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ organisation: "Buja Live", firstName: "Ann", lastName: "", email: "new@example.com", status: "active", role: "organiser" });
+    expect(res.body.phoneNumber).toMatchObject({ countryCode: "257", phone: "70000001" });
+    expect(res.body.password).toBeUndefined();
+    expect((await login("new@example.com")).status).toBe(200);
+    expect((await login("owner@example.com")).status).toBe(401);
+    expect((await api().get("/users/me").set(bearer(organiser.token))).status).toBe(200);
+  });
+
+  it("changes only what is sent, can remove the phone, and never touches role, status or password", async () => {
+    const { edit } = await setup();
+    const res = await edit({ phoneNumber: null, role: "admin", status: "deactivated", password: "hijacked-1" });
+    expect(res.status).toBe(200);
+    expect(res.body.phoneNumber).toBeUndefined();
+    expect(res.body).toMatchObject({ organisation: "Kigali Live", firstName: "Olive", email: "owner@example.com", role: "organiser", status: "active" });
+    expect((await login("owner@example.com")).status).toBe(200);
+  });
+
+  it("refuses bad details and an email another account uses", async () => {
+    const { edit } = await setup();
+    for (const body of [{ organisation: "  " }, { firstName: "" }, { email: "nope" }, { lastName: { $gt: "" } }, { phoneNumber: { countryCode: "257", phone: "abc" } }]) {
+      expect((await edit(body)).status).toBe(400);
+    }
+    expect((await edit({ email: "admin@example.com" })).status).toBe(409);
+    expect((await login("owner@example.com")).status).toBe(200);
+  });
+
+  it("ends a password reset sent to the old address", async () => {
+    const { organiser, edit } = await setup();
+    const where = { _id: dbId(organiser.user._id) };
+    await userModel.updateOne(where, { $set: { reset: { hash: "x", expires: new Date(Date.now() + 60_000) } } });
+    expect((await edit({ email: "new@example.com" })).status).toBe(200);
+    expect((await userModel.findOne(where))!.reset?.hash).toBeUndefined();
+  });
+
+  it("is for admins, and only for organiser accounts", async () => {
+    const { admin, organiser, edit } = await setup();
+    expect((await edit({ firstName: "Me" }, organiser.token)).status).toBe(403);
+    const own = await api().put(`/admin/users/${admin.user._id}/profile`).set(bearer(admin.token)).send({ firstName: "Me" });
+    expect(own.status).toBe(404);
   });
 });

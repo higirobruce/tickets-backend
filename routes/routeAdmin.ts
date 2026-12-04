@@ -10,6 +10,7 @@ import { fail } from "./routePayments";
 import { isComplimentary, isPaid, paidAmount, paidCurrency, revenueByCurrency, Revenue } from "../services/reporting";
 import { notifyActivated, statusOf } from "../services/accounts";
 import { ledgerCsv, ledgerPage } from "../services/paymentLedger";
+import { validEmail } from "../services/email";
 
 let router = Router();
 router.use(ensureUserAuthorized, requireRole("admin"));
@@ -98,6 +99,58 @@ router.put("/users/:id", async (req, res) => {
   const user = await userModel.findByIdAndUpdate(id, { $set: { role } }, { new: true });
   if (!user) return res.status(404).send({ errorMessage: "User not found" });
   res.send(publicUser(user));
+});
+
+/** A required or optional line of text as sent: trimmed, or null when it is not text or is too long. */
+const textOf = (value: unknown) => (typeof value === "string" && value.trim().length <= 100 ? value.trim() : null);
+
+/**
+ * Corrects an organiser's own details. Only what is sent changes; the password, role and status are not touched.
+ * The email is also their username.
+ */
+router.put("/users/:id/profile", async (req, res) => {
+  const id = String(req.params.id);
+  const user: any = mongoose.Types.ObjectId.isValid(id) ? await userModel.findById(id) : null;
+  if (!user || roleOf(user) !== "organiser") return res.status(404).send({ errorMessage: "Organiser not found" });
+  const { organisation, firstName, lastName, email, phoneNumber } = req.body || {};
+  const refuse = (errorMessage: string) => res.status(400).send({ errorMessage });
+
+  for (const [field, value, missing] of [
+    ["organisation", organisation, "Enter the organisation name"],
+    ["firstName", firstName, "Enter the first name"],
+    ["lastName", lastName, ""],
+  ] as const) {
+    if (value === undefined) continue;
+    const text = textOf(value);
+    if (text === null) return refuse("Names can be up to 100 characters");
+    if (!text && missing) return refuse(missing);
+    user[field] = text;
+  }
+
+  if (email !== undefined) {
+    const next = validEmail(email);
+    if (!next) return refuse("Enter a valid email address");
+    if (next !== user.email) {
+      user.email = next;
+      user.reset = undefined; // a reset link or code sent for the old address must not still work
+    }
+  }
+
+  // null removes the number.
+  if (phoneNumber !== undefined) {
+    const countryCode = String(phoneNumber?.countryCode ?? "");
+    const phone = String(phoneNumber?.phone ?? "");
+    if (phoneNumber !== null && !(/^\d{1,4}$/.test(countryCode) && /^\d{6,12}$/.test(phone))) return refuse("Enter a valid phone number");
+    user.phoneNumber = phoneNumber === null ? undefined : { countryCode, phone };
+  }
+
+  try {
+    await user.save();
+  } catch (err: any) {
+    if (err?.code === 11000) return res.status(409).send({ errorMessage: "An account with this email already exists" });
+    throw err;
+  }
+  res.send({ ...publicUser(user), status: statusOf(user) });
 });
 
 /** Activates, deactivates or reactivates an account. Admin accounts cannot be deactivated, so nobody is locked out. */
