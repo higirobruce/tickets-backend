@@ -17,7 +17,7 @@ let cache: Map<string, PaymentProvider> | null = null;
 export function enabledProviderIds(): string[] {
   const raw = process.env.PAYMENT_PROVIDERS;
   if (raw === undefined || raw.trim() === "") {
-    return process.env.PAYMENTS_MODE === "mock" ? ["mock"] : ["momo"];
+    return process.env.PAYMENTS_MODE === "mock" ? ["mock"] : ["merchant"]; // Burundi's merchant codes need no keys
   }
   const ids = raw.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
   // Only separators is a typo, not a wish for no providers at all.

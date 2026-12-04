@@ -8,9 +8,9 @@ beforeEach(() => resetProviders());
 afterEach(() => { process.env = { ...env }; resetProviders(); });
 
 describe("provider registry", () => {
-  it("defaults to momo when nothing is set", () => {
+  it("offers Burundi's merchant codes when nothing is set", () => {
     delete process.env.PAYMENT_PROVIDERS; delete process.env.PAYMENTS_MODE;
-    expect(enabledProviderIds()).toEqual(["momo"]);
+    expect(enabledProviderIds()).toEqual(["merchant"]);
   });
   it("PAYMENTS_MODE=mock is an alias for PAYMENT_PROVIDERS=mock", () => {
     delete process.env.PAYMENT_PROVIDERS; process.env.PAYMENTS_MODE = "mock";

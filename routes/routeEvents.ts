@@ -10,7 +10,7 @@ import { PRINTABLE, eventDashboard, eventTickets, printableIds, scannedByPackage
 import { MAX_PRINT_TICKETS, renderTicketSheets, ticketArt } from "../services/ticketSheet";
 import { mergePackages, publicEvent } from "../services/events";
 import { issueTickets, phoneFromPayload, ticketLink, ticketSms, toInternational } from "../services/tickets";
-import { languageFor, routeFor, smsRoutes } from "../services/sms/routes";
+import { languageFor, routeFor, phoneCountries } from "../services/sms/routes";
 import { smsSize } from "../services/sms/templates";
 import { ticketQuery, ticketRef } from "../services/ticketCodes";
 import { findTicket } from "../controllers/controllerTickets";
@@ -225,8 +225,8 @@ function smsInfo(event: any, ticket: any) {
     package: ticket.ticketPackage?.title,
     link: ticketLink(ticket),
     qrCode: ticket.qrCode,
-    /** Country codes this server can send SMS to, for the resend form's country choice. */
-    countries: smsRoutes().map((r) => r.countryCode),
+    /** Country codes for the resend form's country choice, Burundi first. */
+    countries: phoneCountries(),
     resends: ticket.smsResends?.length || 0,
     lastResend: ticket.smsResends?.at(-1)?.at,
   };

@@ -2,7 +2,7 @@ import { Router, Request, Response, NextFunction } from "express";
 import { paymentModel } from "../models/payments";
 import { enabledProviders, getProvider } from "../services/providers/registry";
 import { ProviderError } from "../services/providers/types";
-import { smsRoutes } from "../services/sms/routes";
+import { phoneCountries } from "../services/sms/routes";
 import { callProvider, checkPayment, startPayment } from "../services/payments";
 import { merchantList } from "../services/merchantProfiles";
 import { ONLINE_OFF, onlinePayments } from "../services/selling";
@@ -41,9 +41,9 @@ router.get("/providers", async (req, res, next) => {
   }
 });
 
-/** Countries (dial codes) tickets can be texted to, in the order of SMS_ROUTES, for the forms that take a phone number. */
+/** Country codes for the forms that take a phone number, Burundi first. */
 router.get("/countries", (req, res) => {
-  res.send({ countries: smsRoutes().map((r) => r.countryCode) });
+  res.send({ countries: phoneCountries() });
 });
 
 router.post("/start", whileOnline, async (req, res, next) => {

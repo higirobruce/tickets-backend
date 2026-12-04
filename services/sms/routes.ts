@@ -91,6 +91,14 @@ export function smsRoutes(): SmsRoute[] {
   return cached;
 }
 
+/**
+ * The country codes phone forms offer: Burundi always, and first, so it is what a form starts on, then the
+ * other countries with a route. A server set up for another country only must not make that one the default.
+ */
+export function phoneCountries(): string[] {
+  return ["257", ...smsRoutes().map((r) => r.countryCode).filter((code) => code !== "257")];
+}
+
 /** Forgets the cached routes so the next call re-reads env (tests). */
 export function resetSmsRoutes() {
   cached = null;

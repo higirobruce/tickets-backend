@@ -113,6 +113,9 @@ describe("sending the tickets to a number in another country", () => {
     routes("257,250");
     try {
       expect((await api().get("/payments/countries")).body).toEqual({ countries: ["257", "250"] });
+      // Set up for Rwanda only, the forms still start on Burundi.
+      routes("250");
+      expect((await api().get("/payments/countries")).body).toEqual({ countries: ["257", "250"] });
     } finally { routes(null); }
   });
 
