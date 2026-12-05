@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { api, registerAndLogin, registerOrganiser, eventBody, dbId } from "./helpers";
+import { api, registerAndLogin, registerOrganiser, eventBody, dbId, openGates } from "./helpers";
 import { ticketModel } from "../models/tickets";
 
 vi.mock("../services/sms", () => ({ default: vi.fn() }));
@@ -9,6 +9,7 @@ const bearer = (t: string) => ({ Authorization: `Bearer ${t}` });
 async function organiserWithEvent(email = "owner@example.com") {
   const owner = await registerOrganiser(email);
   const { body: event } = await api().post("/events").set(bearer(owner.token)).send(eventBody());
+  await openGates();
   return { owner, event };
 }
 

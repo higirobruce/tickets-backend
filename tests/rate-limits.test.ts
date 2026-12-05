@@ -92,7 +92,7 @@ describe("rate limits", () => {
   it("limits wrong codes at the gate for each account, not the whole venue", async () => {
     const one = await registerOrganiser("one@example.com");
     const two = await registerOrganiser("two@example.com");
-    const event = await seedEvent({ owner: dbId(two.user._id) });
+    const event = await seedEvent({ owner: dbId(two.user._id), date: new Date(Date.now() + 60 * 60 * 1000) });
     await ticketModel.create({ number: 2, code: "M2222222", qrCode: "x", event: dbId(event._id) });
     const venue = via("203.0.113.7");
     const scan = (token: string, code: string) => api().post(`/tickets/scan/${code}`).set(venue).set({ Authorization: `Bearer ${token}` });

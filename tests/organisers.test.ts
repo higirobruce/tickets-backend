@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { api, registerAndLogin, registerOrganiser, eventBody, dbId } from "./helpers";
+import { api, registerAndLogin, registerOrganiser, eventBody, dbId, openGates } from "./helpers";
 import { ticketModel } from "../models/tickets";
 import { eventModel } from "../models/events";
 import { userModel } from "../models/users";
@@ -166,6 +166,7 @@ describe("organiser limits on ticket routes", () => {
       { number: 1, qrCode: "x", event: dbId(mine._id) },
       { number: 2, qrCode: "x", event: dbId(theirs._id) },
     ]);
+    await openGates();
     expect((await api().post("/tickets/consume/2").set(bearer(a.token))).status).toBe(403);
     const ok = await api().post("/tickets/consume/1").set(bearer(a.token));
     expect(ok.status).toBe(200);

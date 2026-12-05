@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from "vitest";
 import sendMessage from "../services/sms";
 import { mailbox } from "./mailbox";
-import { api, registerAndLogin, registerOrganiser, eventBody, dbId } from "./helpers";
+import { api, registerAndLogin, registerOrganiser, eventBody, dbId, openGates } from "./helpers";
 import { userModel } from "../models/users";
 import { eventModel } from "../models/events";
 import { ticketModel } from "../models/tickets";
@@ -125,6 +125,7 @@ describe("deactivating an organiser", () => {
 
   it("leaves sold tickets valid: they open, and the platform admin can admit them", async () => {
     const { owner, ticket, setStatus, admin, event } = await running();
+    await openGates();
     await setStatus(owner.user._id, "deactivated");
     const view = await api().get(`/tickets/${ticket.code}`);
     expect(view.body).toMatchObject({ status: "pending", about: { title: event.title, location: event.location } });

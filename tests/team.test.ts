@@ -4,7 +4,7 @@ import { roleOf } from "../middleware/auth";
 import { userModel } from "../models/users";
 import { eventModel } from "../models/events";
 import { ticketModel } from "../models/tickets";
-import { api, registerAndLogin, registerOrganiser, eventBody, seedEvent, dbId, seedDesk } from "./helpers";
+import { api, registerAndLogin, registerOrganiser, eventBody, seedEvent, dbId, seedDesk, openGates } from "./helpers";
 
 vi.mock("../services/sms", () => ({ default: vi.fn() }));
 
@@ -20,6 +20,7 @@ async function world() {
   const two = await registerOrganiser("two@example.com", "Two");
   const make = async (owner: any, title: string) => (await api().post("/events").set(bearer(owner.token)).send(eventBody({ title }))).body;
   const events = { a: await make(one, "A"), b: await make(one, "B"), c: await make(two, "C"), d: await make(two, "D") };
+  await openGates();
   await ticketModel.create(Object.values(events).map((e: any, i) => ({ number: i + 1, qrCode: "x", event: dbId(e._id) })));
   const add = async (token: string, email: string, over: any = {}) => {
     const res = await api().post("/users/staff").set(bearer(token)).send(person(email, { ...(over.role === "agent" ? await seedDesk() : {}), ...over }));

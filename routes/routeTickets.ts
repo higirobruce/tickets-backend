@@ -14,6 +14,7 @@ import { formatDateTime } from "../services/format";
 import { ticketKey, ticketQuery } from "../services/ticketCodes";
 import { ownerIsActive } from "../services/accounts";
 import { currentLocale, failureText, msg, tr } from "../services/i18n";
+import { entryRefusal } from "../services/eventTiming";
 
 let router = Router();
 
@@ -52,6 +53,14 @@ async function mayHandle(user: AuthUser, ticket: any) {
   return Boolean(await ticketScope(user, ticket.event ? String(ticket.event) : "none"));
 }
 
+/**
+ * Why an unused ticket cannot be admitted now. A used one is left to be reported as used, which is what
+ * the gate needs to know about it.
+ */
+function entryClosed(ticket: any, event: any) {
+  return event && ticket.status !== Statuses.consumed ? entryRefusal(event) : null;
+}
+
 function sendError(res: Response, err: unknown, status = 500) {
   res.status(status).send({ errorMessage: failureText(err) });
 }
@@ -82,6 +91,8 @@ const consume = async (req: Request, res: Response) => {
   if (!(await mayHandle(req.user!, existing))) {
     return res.status(403).send({ errorMessage: tr("This ticket is not for one of your events") });
   }
+  const closed = entryClosed(existing, existing.event ? await eventModel.findById(existing.event) : null);
+  if (closed) return res.status(409).send(closed);
   const ticket = await ticketModel.findOneAndUpdate(
     { _id: existing._id, status: { $in: [Statuses.pending, Statuses.sold] } },
     { $set: { status: Statuses.consumed, consumedBy: req.user!._id, consumedAt: new Date() } },
@@ -118,8 +129,11 @@ const scan = (admit: boolean) => async (req: Request, res: Response) => {
     const [there, here] = await Promise.all([eventModel.findById(existing.event).select("title"), eventModel.findById(chosen).select("title")]);
     return res.status(403).send({ errorMessage: tr("This ticket is for {there}, not {here}", { there: there?.title || tr("another event"), here: here?.title || tr("this event") }), refusal: "other-event" });
   }
-  const event = existing.event ? publicEvent(await eventModel.findById(existing.event)) : null;
+  const found = existing.event ? await eventModel.findById(existing.event) : null;
+  const event = existing.event ? publicEvent(found) : null;
   if (!admit) return res.send({ ticket: existing, event, admitted: false });
+  const closed = entryClosed(existing, found);
+  if (closed) return res.status(409).send({ ...closed, ticket: existing, event, admitted: false });
 
   const ticket = await ticketModel.findOneAndUpdate(
     { _id: existing._id, status: { $in: [Statuses.pending, Statuses.sold] } },

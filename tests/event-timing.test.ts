@@ -111,13 +111,58 @@ describe("buying tickets", () => {
     expect(result.body.tickets).toHaveLength(1);
   });
 
-  it("leaves sold tickets alone, and the gate still reads them after the end", async () => {
+  it("leaves sold tickets alone, and the gate still reads them after the end but admits nobody", async () => {
     const e = await running(-1, 3);
     const [ticket] = (await e.buy()).body.tickets;
     await eventModel.updateOne({ _id: e.stored._id }, { $set: { endDate: new Date(at(-0.5)) } });
     expect((await e.buy()).status).toBe(400);
     expect((await api().get(`/tickets/${ticket.code}`)).body.status).toBe("pending");
-    expect((await api().post(`/tickets/scan/${ticket.code}`).set(bearer(e.owner.token))).body.admitted).toBe(true);
+    expect((await api().get(`/tickets/scan/${ticket.code}`).set(bearer(e.owner.token))).status).toBe(200);
+    const late = await api().post(`/tickets/scan/${ticket.code}`).set(bearer(e.owner.token));
+    expect([late.status, late.body.refusal, late.body.admitted]).toEqual([409, "ended", false]);
+    expect((await api().get(`/tickets/${ticket.code}`)).body.status).toBe("pending");
+  });
+});
+
+describe("admitting at the gate", () => {
+  /** A ticket bought while sales are open, with the event then moved to the hours and status asked for. */
+  async function ticketFor(start: number, end: number, status = "scheduled") {
+    const e = await running(1, 3);
+    const [ticket] = (await e.buy()).body.tickets;
+    await eventModel.updateOne({ _id: e.stored._id }, { $set: { date: new Date(at(start)), endDate: new Date(at(end)), status } });
+    const gate = (path: "scan" | "consume") => api().post(`/tickets/${path}/${ticket.code}`).set(bearer(e.owner.token));
+    const unused = async () => (await api().get(`/tickets/${ticket.code}`)).body.status === "pending";
+    return { gate, unused };
+  }
+
+  it.each([
+    ["from 12 hours before the start", 11.9, 15],
+    ["while the event runs", -1, 3],
+  ])("is allowed %s", async (_when, start, end) => {
+    const { gate } = await ticketFor(start, end);
+    expect((await gate("scan")).body.admitted).toBe(true);
+  });
+
+  it.each([
+    ["more than 12 hours before the start", 12.1, 15, "scheduled", "early", /not open yet\. It opens /],
+    ["after the end", -5, -0.1, "scheduled", "ended", /has ended/],
+    ["to a cancelled event", -1, 3, "cancelled", "cancelled", /has been cancelled/],
+    ["to a postponed event", -1, 3, "postponed", "postponed", /has been postponed/],
+  ])("is refused %s, by either way in, and the ticket stays unused", async (_when, start, end, status, refusal, message) => {
+    const { gate, unused } = await ticketFor(start, end, status);
+    for (const path of ["scan", "consume"] as const) {
+      const res = await gate(path);
+      expect([res.status, res.body.refusal]).toEqual([409, refusal]);
+      expect(res.body.errorMessage).toMatch(message);
+    }
+    expect(await unused()).toBe(true);
+  });
+
+  it("still says a used ticket is used once the event is over", async () => {
+    const { gate } = await ticketFor(-1, 3);
+    await gate("scan");
+    await eventModel.updateMany({}, { $set: { endDate: new Date(at(-0.1)) } });
+    expect((await gate("scan")).body.refusal).toBe("used");
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { api, registerOrganiser, eventBody } from "./helpers";
+import { api, registerOrganiser, eventBody, openGates } from "./helpers";
 import { ticketModel } from "../models/tickets";
 import { eventModel } from "../models/events";
 
@@ -18,6 +18,7 @@ async function seed() {
   };
   const first = await make("First night");
   const second = await make("Second night");
+  await openGates();
   const check = (code: unknown, event = first.event) => api().post(`/events/${event._id}/check`).send({ code });
   return { owner, first, second, check };
 }

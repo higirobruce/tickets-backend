@@ -5,7 +5,7 @@ import { ticketModel } from "../models/tickets";
 import { issueTickets } from "../services/tickets";
 import { newTicketCode, ticketQuery, ticketRef } from "../services/ticketCodes";
 import { publicId } from "../services/publicIds";
-import { api, eventBody, registerOrganiser, dbId, fromApi } from "./helpers";
+import { api, eventBody, registerOrganiser, dbId, fromApi, openGates } from "./helpers";
 
 vi.mock("../services/sms", () => ({ default: vi.fn() }));
 const smsMock = sendMessage as unknown as ReturnType<typeof vi.fn>;
@@ -17,6 +17,7 @@ const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
 async function sold() {
   const owner = await registerOrganiser();
   const { body: event } = await api().post("/events").set(bearer(owner.token)).send(eventBody());
+  await openGates();
   const [ticket]: any[] = await issueTickets({
     quantity: 1,
     event: dbId(event._id),

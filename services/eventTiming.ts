@@ -1,4 +1,5 @@
-import { tr } from "./i18n";
+import { currentLocale, tr } from "./i18n";
+import { formatDateTime } from "./format";
 
 /**
  * An event's state follows its dates: upcoming until it starts, ongoing until it ends, then ended.
@@ -35,6 +36,20 @@ export function closedReason(event: Timed) {
   if (state === "ended") return tr("This event has ended");
   if (state === "cancelled") return tr("This event has been cancelled");
   if (state === "postponed") return tr("This event has been postponed. Tickets are not on sale until a new date is set");
+  return null;
+}
+
+/** The gate opens this long before the event starts, and closes when it ends. */
+export const ENTRY_OPENS_HOURS = 12;
+
+/** Why nobody can be admitted to the event at this moment, with the scanner's word for it, or null when they can. */
+export function entryRefusal(event: Timed, now = new Date()) {
+  const state = eventState(event, now);
+  if (state === "cancelled") return { refusal: state, errorMessage: tr("This event has been cancelled. Nobody can be admitted") };
+  if (state === "postponed") return { refusal: state, errorMessage: tr("This event has been postponed. Nobody can be admitted until a new date is set") };
+  if (state === "ended") return { refusal: state, errorMessage: tr("This event has ended. Nobody can be admitted") };
+  const opens = new Date(new Date(event.date as any).getTime() - ENTRY_OPENS_HOURS * 60 * 60 * 1000);
+  if (now < opens) return { refusal: "early", errorMessage: tr("Entry is not open yet. It opens {when}", { when: formatDateTime(opens, currentLocale()) }) };
   return null;
 }
 

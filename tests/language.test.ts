@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, beforeAll, afterAll, vi } from "vites
 import PDFDocument from "pdfkit";
 import sharp from "sharp";
 import sendMessage from "../services/sms";
-import { api, registerAndLogin, registerOrganiser, eventBody, seedDesk } from "./helpers";
+import { api, registerAndLogin, registerOrganiser, eventBody, seedDesk, openGates } from "./helpers";
 import { mailbox } from "./mailbox";
 import { userModel } from "../models/users";
 import { paymentModel } from "../models/payments";
@@ -118,6 +118,10 @@ describe("at the gate, in French", () => {
     const w = await world();
     const { body: tickets } = await api().post(`/events/${w.event._id}/complimentary`).set(bearer(w.owner.token)).send({ email: "g@example.com", packageId: w.event.packages[0]._id });
     const scan = (code: string, query = "") => api().post(`/tickets/scan/${code}${query}`).set(bearer(w.owner.token)).set(FR);
+    const early = await scan(tickets[0].code);
+    expect([early.status, early.body.refusal]).toEqual([409, "early"]);
+    expect(plain(early.body.errorMessage)).toMatch(/^Les entrées ne sont pas encore ouvertes\. Ouverture : (lun|mar|mer|jeu|ven|sam|dim)\./);
+    await openGates();
 
     const unknown = await scan("nonsense!");
     expect([unknown.body.refusal, plain(unknown.body.errorMessage)]).toEqual(["unknown", "Ce code n'est pas un billet"]);

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from "vitest";
 import sendMessage from "../services/sms";
 import { fetchMock } from "./setup";
-import { api, seedEvent, registerOrganiser, eventBody } from "./helpers";
+import { api, seedEvent, registerOrganiser, eventBody, openGates } from "./helpers";
 import { ticketModel } from "../models/tickets";
 import { resetProviders } from "../services/providers/registry";
 
@@ -58,6 +58,7 @@ describe("PAYMENTS_MODE=mock (testing without money)", () => {
       .set("Authorization", `Bearer ${owner.token}`).send(eventBody());
     const { tickets } = (await startPayment(event)).body;
 
+    await openGates();
     const opened = await api().get(`/tickets/${tickets[0].code}`);
     expect(opened.body.status).toBe("pending");
     const consumed = await api().post(`/tickets/consume/${tickets[0].code}`)

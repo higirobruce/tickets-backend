@@ -43,6 +43,11 @@ export async function seedEvent(overrides: any = {}) {
   });
 }
 
+/** Brings every event to an hour from now, so that the gate is open for it. */
+export async function openGates() {
+  await eventModel.updateMany({}, { $set: { date: new Date(Date.now() + 60 * 60 * 1000) }, $unset: { endDate: 1 } });
+}
+
 /** Signs an organiser up, activates them as an admin would, and logs them in. */
 export async function registerOrganiser(email = "owner@example.com", organisation = "Kigali Live") {
   const signup = await api().post("/users/register").send({
