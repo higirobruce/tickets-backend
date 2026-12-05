@@ -17,11 +17,12 @@ import { renderBadges } from "../services/badgePdf";
 import { contains, pageOf, searchText } from "../services/paging";
 import { formatDay } from "../services/format";
 import { PosterError } from "../services/uploads";
+import { currentLocale, msg, tr } from "../services/i18n";
 
 /** Staff badges of one event. Mounted at /events/:id, so only that event's organiser and admins reach them. */
 const router = Router({ mergeParams: true });
 
-const NOT_FOUND = "Badge not found";
+const NOT_FOUND = msg("Badge not found");
 const MAX_PDF_BADGES = 500;
 const guard = [ensureUserAuthorized];
 
@@ -29,7 +30,7 @@ const guard = [ensureUserAuthorized];
 async function loadBadge(req: Request, res: Response, event: any) {
   const id = String(req.params.badgeId);
   const badge = mongoose.Types.ObjectId.isValid(id) ? await badgeModel.findOne({ _id: id, event: event._id }) : null;
-  if (!badge) res.status(404).send({ errorMessage: NOT_FOUND });
+  if (!badge) res.status(404).send({ errorMessage: tr(NOT_FOUND) });
   return badge;
 }
 
@@ -61,11 +62,11 @@ router.put("/badge-zones", ...guard, async (req, res) => {
   const event: any = await loadManagedEvent(req, res);
   if (!event) return;
   const given = req.body?.zones;
-  if (!given || typeof given !== "object" || Array.isArray(given)) return res.status(400).send({ errorMessage: "Send the zones for each role" });
+  if (!given || typeof given !== "object" || Array.isArray(given)) return res.status(400).send({ errorMessage: tr("Send the zones for each role") });
   const next: Record<string, string[]> = { ...(event.badgeZones || {}) };
   for (const [key, value] of Object.entries(given)) {
     const zones = cleanZones(value);
-    if (!roleByKey(key) || !zones) return res.status(400).send({ errorMessage: `"${key}" is not a role, or its zones are not a list` });
+    if (!roleByKey(key) || !zones) return res.status(400).send({ errorMessage: tr("\"{key}\" is not a role, or its zones are not a list", { key }) });
     next[key] = zones;
   }
   event.badgeZones = next;
@@ -79,10 +80,10 @@ router.post("/badges", ...guard, async (req, res) => {
   const event = await loadManagedEvent(req, res);
   if (!event) return;
   const fullName = cleanName(req.body?.fullName);
-  if (!fullName) return res.status(400).send({ errorMessage: "Enter the person's full name" });
-  if (!roleByKey(req.body?.role)) return res.status(400).send({ errorMessage: `Choose a role: ${BADGE_ROLES.map((r) => r.label).join(", ")}` });
+  if (!fullName) return res.status(400).send({ errorMessage: tr("Enter the person's full name") });
+  if (!roleByKey(req.body?.role)) return res.status(400).send({ errorMessage: tr("Choose a role: {roles}", { roles: BADGE_ROLES.map((r) => tr(r.label)).join(", ") }) });
   const zones = req.body?.zones == null ? null : cleanZones(req.body.zones);
-  if (req.body?.zones != null && !zones) return res.status(400).send({ errorMessage: "Zones must be a list" });
+  if (req.body?.zones != null && !zones) return res.status(400).send({ errorMessage: tr("Zones must be a list") });
   const badge = await createBadge(event, { fullName, role: req.body.role, organisation: req.body.organisation, zones }, req.user!._id);
   res.status(201).send(badgeView(badge, event));
 });
@@ -94,12 +95,12 @@ router.post("/badges", ...guard, async (req, res) => {
 router.post("/badges/import", ...guard, async (req, res) => {
   const event = await loadManagedEvent(req, res);
   if (!event) return;
-  if (typeof req.body?.csv !== "string") return res.status(400).send({ errorMessage: "Send the file's text as csv" });
+  if (typeof req.body?.csv !== "string") return res.status(400).send({ errorMessage: tr("Send the file's text as csv") });
   const plan = await planImport(event._id, req.body.csv);
   if (plan.problem) return res.status(400).send({ errorMessage: plan.problem });
   const ok = plan.rows.filter((r) => !r.error);
   if (req.body.dryRun) return res.send({ ...plan, valid: ok.length, errors: plan.rows.length - ok.length, max: MAX_IMPORT_ROWS });
-  if (!ok.length) return res.status(400).send({ errorMessage: "No row in the file can be imported" });
+  if (!ok.length) return res.status(400).send({ errorMessage: tr("No row in the file can be imported") });
   const fresh = await eventModel.findById(event._id);
   for (const row of ok) await createBadge(fresh, { fullName: row.fullName, role: row.role!, organisation: row.organisation }, req.user!._id);
   res.status(201).send({ ...plan, created: ok.length, skipped: plan.rows.length - ok.length });
@@ -161,24 +162,24 @@ router.post("/badges/pdf", ...guard, async (req, res) => {
   const text = searchText(req.body?.q);
   if (text) filter.$or = [{ fullName: contains(text) }, { staffId: contains(text) }, { organisation: contains(text) }];
   const badges = await badgeModel.find(filter).sort({ role: 1, createdAt: 1, _id: 1 }).limit(MAX_PDF_BADGES + 1);
-  if (!badges.length) return res.status(400).send({ errorMessage: "There are no badges to print" });
-  if (badges.length > MAX_PDF_BADGES) return res.status(400).send({ errorMessage: `Print up to ${MAX_PDF_BADGES} badges at a time: choose a role or search` });
+  if (!badges.length) return res.status(400).send({ errorMessage: tr("There are no badges to print") });
+  if (badges.length > MAX_PDF_BADGES) return res.status(400).send({ errorMessage: tr("Print up to {max} badges at a time: choose a role or search", { max: MAX_PDF_BADGES }) });
   const roles = rolesOf(event);
   const art = badges.map((b: any) => {
     const role = roles.find((r) => r.key === b.role)!;
     return {
-      eventTitle: event.title, day: formatDay(event.date), venue: event.location, name: b.fullName, organisation: b.organisation,
+      eventTitle: event.title, day: formatDay(event.date, currentLocale()), venue: event.location, name: b.fullName, organisation: b.organisation,
       zones: zonesOf(b, event), roleLabel: role.label, color: role.color, ink: role.ink, staffId: b.staffId, link: badgeLink(b.token), photo: b.photo,
     };
   });
   try {
-    const pdf = await renderBadges(art, layout, `${event.title} staff badges`);
+    const pdf = await renderBadges(art, layout, tr("{title} staff badges", { title: event.title }));
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `attachment; filename="${event.slug || "event"}-badges-${layout}.pdf"`);
     res.send(pdf);
   } catch (err) {
     console.error("Badge PDF failed:", err);
-    res.status(500).send({ errorMessage: "The badges could not be made. Try again" });
+    res.status(500).send({ errorMessage: tr("The badges could not be made. Try again") });
   }
 });
 
@@ -200,19 +201,19 @@ router.put("/badges/:badgeId", ...guard, async (req, res) => {
   if (!badge) return;
   if (req.body?.fullName !== undefined) {
     const name = cleanName(req.body.fullName);
-    if (!name) return res.status(400).send({ errorMessage: "Enter the person's full name" });
+    if (!name) return res.status(400).send({ errorMessage: tr("Enter the person's full name") });
     badge.fullName = name;
   }
   if (req.body?.organisation !== undefined) badge.organisation = cleanOrganisation(req.body.organisation);
   if (req.body?.zones !== undefined) {
     const zones = req.body.zones === null ? [] : cleanZones(req.body.zones);
-    if (!zones) return res.status(400).send({ errorMessage: "Zones must be a list" });
+    if (!zones) return res.status(400).send({ errorMessage: tr("Zones must be a list") });
     badge.zones = zones.length ? zones : (undefined as any);
   }
   let replaced = false;
   if (req.body?.role !== undefined && req.body.role !== badge.role) {
     const role = roleByKey(req.body.role);
-    if (!role) return res.status(400).send({ errorMessage: "Choose a role from the list" });
+    if (!role) return res.status(400).send({ errorMessage: tr("Choose a role from the list") });
     badge.role = role.key;
     badge.staffId = await nextStaffId(event, role);
     badge.token = newBadgeToken();
@@ -231,8 +232,8 @@ router.post("/badges/:badgeId/photo", ...guard, async (req, res) => {
   const badge = await loadBadge(req, res, event);
   if (!badge) return;
   receive(req, res, async (err: unknown) => {
-    if (err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE") return res.status(413).send({ errorMessage: "Choose a picture under 8 MB" });
-    if (err || !req.file) return res.status(400).send({ errorMessage: "Choose one picture to upload" });
+    if (err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE") return res.status(413).send({ errorMessage: tr("Choose a picture under 8 MB") });
+    if (err || !req.file) return res.status(400).send({ errorMessage: tr("Choose one picture to upload") });
     try {
       const name = await saveBadgePhoto(req.file.buffer);
       const old = badge.photo;
@@ -241,9 +242,9 @@ router.post("/badges/:badgeId/photo", ...guard, async (req, res) => {
       await deleteBadgePhoto(old);
       res.status(201).send(badgeView(badge, event));
     } catch (error) {
-      if (error instanceof PosterError) return res.status(400).send({ errorMessage: error.message });
+      if (error instanceof PosterError) return res.status(400).send({ errorMessage: tr(error.message) });
       console.error("Badge photo failed:", error);
-      res.status(500).send({ errorMessage: "The picture could not be saved. Try again" });
+      res.status(500).send({ errorMessage: tr("The picture could not be saved. Try again") });
     }
   });
 });
@@ -312,7 +313,7 @@ router.delete("/badges/:badgeId", ...guard, async (req, res) => {
   const badge = await loadBadge(req, res, event);
   if (!badge) return;
   if (await badgeScanModel.exists({ badge: badge._id })) {
-    return res.status(409).send({ errorMessage: "This badge has been scanned, so it is kept for the record. Revoke it instead" });
+    return res.status(409).send({ errorMessage: tr("This badge has been scanned, so it is kept for the record. Revoke it instead") });
   }
   await deleteBadgePhoto(badge.photo);
   await badge.deleteOne();

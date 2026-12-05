@@ -25,7 +25,8 @@ import sendMessage from "../services/sms";
 import { reportsConfigured, ticketDelivery } from "../services/smsReports";
 import { EMAIL_NEEDED, MAX_EMAIL_RESENDS, emailConfigured, emailTickets, ticketEmailInfo, validEmail } from "../services/email";
 import { formatStamp } from "../services/format";
-import { csvText } from "../services/csv";
+import { csvFile } from "../services/csv";
+import { failureText, msg, tr } from "../services/i18n";
 
 let router = Router();
 
@@ -69,9 +70,9 @@ router.get("/:id", async (req, res) => {
   try {
     const event = await findEvent(String(req.params.id));
     if (event && event.published !== false && (await ownerIsActive(event.owner))) res.send(publicEvent(event));
-    else res.status(404).send({ errorMessage: "Event not found" });
+    else res.status(404).send({ errorMessage: tr("Event not found") });
   } catch (err) {
-    res.status(400).send({ errorMessage: `${err}` });
+    res.status(400).send({ errorMessage: failureText(err) });
   }
 });
 
@@ -85,7 +86,7 @@ router.post("/:id/check", publicCheckMisses, async (req, res) => {
   try {
     const event: any = await findEvent(String(req.params.id));
     if (!event || event.published === false || !(await ownerIsActive(event.owner))) {
-      return res.status(404).send({ errorMessage: "Event not found" });
+      return res.status(404).send({ errorMessage: tr("Event not found") });
     }
     const ticket: any = await findTicket(String(req.body?.code ?? ""));
     const used = ticket?.status === Statuses.consumed;
@@ -102,7 +103,7 @@ router.post("/:id/check", publicCheckMisses, async (req, res) => {
       ...(used && ticket.consumedAt && { usedAt: ticket.consumedAt }),
     });
   } catch (err) {
-    res.status(500).send({ errorMessage: "The ticket could not be checked. Try again" });
+    res.status(500).send({ errorMessage: tr("The ticket could not be checked. Try again") });
   }
 });
 
@@ -111,13 +112,13 @@ router.get("/:id/sellers", async (req, res) => {
   try {
     const event: any = await findEvent(String(req.params.id));
     if (!event || event.published === false || !(await ownerIsActive(event.owner))) {
-      return res.status(404).send({ errorMessage: "Event not found" });
+      return res.status(404).send({ errorMessage: tr("Event not found") });
     }
     const online = onlinePayments();
     // Agents' names and numbers are given out only while buyers need them.
     res.send({ online, sellers: online ? [] : await sellersFor(event) });
   } catch (err) {
-    res.status(500).send({ errorMessage: "The agents could not be listed. Try again" });
+    res.status(500).send({ errorMessage: tr("The agents could not be listed. Try again") });
   }
 });
 
@@ -127,7 +128,7 @@ router.get("/:id/dashboard", ensureUserAuthorized, async (req, res) => {
   try {
     res.send({ event: marked(event, await inactiveOwners()), ...(await eventDashboard(event._id)) });
   } catch (err) {
-    res.status(500).send({ errorMessage: `${err}` });
+    res.status(500).send({ errorMessage: failureText(err) });
   }
 });
 
@@ -137,13 +138,13 @@ router.post("/:id/complimentary", ensureUserAuthorized, async (req, res) => {
   if (!event) return;
   const { packageId, quantity, phone, note, email, name } = req.body || {};
   const pkg: any = (event.packages as any[]).find((p) => String(p._id) === String(packageId));
-  if (!pkg) return res.status(400).send({ errorMessage: "Choose a package of this event" });
+  if (!pkg) return res.status(400).send({ errorMessage: tr("Choose a package of this event") });
   const address = validEmail(email);
-  if (!address) return res.status(400).send({ errorMessage: EMAIL_NEEDED });
+  if (!address) return res.status(400).send({ errorMessage: tr(EMAIL_NEEDED) });
   const qty = Math.max(1, Math.min(50, Math.floor(Number(quantity) || 1)));
   const reservation = await reserveCapacity(event._id, pkg._id, qty);
   if (!reservation.ok) {
-    return res.status(409).send({ errorMessage: `Only ${reservation.remaining} left for ${pkg.title}`, remaining: reservation.remaining });
+    return res.status(409).send({ errorMessage: tr("Only {count} left for {title}", { count: reservation.remaining, title: pkg.title }), remaining: reservation.remaining });
   }
   try {
     const tickets = await issueTickets({
@@ -157,7 +158,7 @@ router.post("/:id/complimentary", ensureUserAuthorized, async (req, res) => {
     });
     res.status(201).send(tickets);
   } catch (err) {
-    res.status(500).send({ errorMessage: `${err}` });
+    res.status(500).send({ errorMessage: failureText(err) });
   }
 });
 
@@ -168,7 +169,7 @@ router.get("/:id/tickets", ensureUserAuthorized, async (req, res) => {
   try {
     res.send(await eventTickets(event._id, req.query));
   } catch (err) {
-    res.status(500).send({ errorMessage: `${err}` });
+    res.status(500).send({ errorMessage: failureText(err) });
   }
 });
 
@@ -179,7 +180,7 @@ router.get("/:id/tickets/printable", ensureUserAuthorized, async (req, res) => {
   try {
     res.send({ ids: await printableIds(event._id, req.query) });
   } catch (err) {
-    res.status(500).send({ errorMessage: `${err}` });
+    res.status(500).send({ errorMessage: failureText(err) });
   }
 });
 
@@ -189,8 +190,8 @@ router.post("/:id/tickets/print", ensureUserAuthorized, async (req, res) => {
   if (!event) return;
   const asked: unknown[] = Array.isArray(req.body?.ids) ? req.body.ids : [];
   const ids = [...new Set(asked.map(String))];
-  if (!ids.length) return res.status(400).send({ errorMessage: "Choose the tickets to print" });
-  if (ids.length > MAX_PRINT_TICKETS) return res.status(400).send({ errorMessage: `Print up to ${MAX_PRINT_TICKETS} tickets at a time` });
+  if (!ids.length) return res.status(400).send({ errorMessage: tr("Choose the tickets to print") });
+  if (ids.length > MAX_PRINT_TICKETS) return res.status(400).send({ errorMessage: tr("Print up to {max} tickets at a time", { max: MAX_PRINT_TICKETS }) });
   try {
     // Tickets for the same name come out together, ready to hand over.
     const tickets = await ticketModel
@@ -198,15 +199,18 @@ router.post("/:id/tickets/print", ensureUserAuthorized, async (req, res) => {
       .sort({ note: 1, "ticketPackage.title": 1, createdAt: 1, _id: 1 });
     const refused = ids.length - tickets.length;
     if (refused) {
-      return res.status(400).send({ errorMessage: `Only complimentary tickets that are not used can be printed, and ${refused} of those chosen ${refused === 1 ? "is" : "are"} not. Choose again.` });
+      const why = refused === 1
+        ? msg("Only complimentary tickets that are not used can be printed, and {count} of those chosen is not. Choose again.")
+        : msg("Only complimentary tickets that are not used can be printed, and {count} of those chosen are not. Choose again.");
+      return res.status(400).send({ errorMessage: tr(why, { count: refused }) });
     }
-    const pdf = await renderTicketSheets(tickets.map((t) => ticketArt(event, t)), `${event.title} complimentary tickets`);
+    const pdf = await renderTicketSheets(tickets.map((t) => ticketArt(event, t)), tr("{title} complimentary tickets", { title: event.title }));
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `attachment; filename="${event.slug || "event"}-tickets.pdf"`);
     res.send(pdf);
   } catch (err) {
     console.error("Ticket PDF failed:", err);
-    res.status(500).send({ errorMessage: "The tickets could not be made. Try again" });
+    res.status(500).send({ errorMessage: tr("The tickets could not be made. Try again") });
   }
 });
 
@@ -236,7 +240,7 @@ function smsInfo(event: any, ticket: any) {
 async function loadTicket(req: Request, res: Response, event: any) {
   const query = ticketQuery(String(req.params.key));
   const ticket: any = query && (await ticketModel.findOne({ ...query, event: event._id }));
-  if (!ticket) res.status(404).send({ errorMessage: "Ticket not found" });
+  if (!ticket) res.status(404).send({ errorMessage: tr("Ticket not found") });
   return ticket;
 }
 
@@ -268,11 +272,11 @@ router.post("/:id/tickets/:key/sms", ensureUserAuthorized, async (req, res) => {
   const typed = req.body?.phone;
   const digits = typed === undefined || typed === null || typed === "" ? "" : String(typed).replace(/[\s+()-]/g, "");
   const given = /^[67]\d{7}$/.test(digits) ? `257${digits}` : /^\d{10,15}$/.test(digits) ? digits : "";
-  if (digits && !given) return res.status(400).send({ errorMessage: "Enter the number as 79 123 456, or with the country code" });
+  if (digits && !given) return res.status(400).send({ errorMessage: tr("Enter the number as 79 123 456, or with the country code") });
   const phone = toInternational(given || ticket.phone || ticket.payment?.phone || phoneFromPayload(ticket.momoPayload));
-  if (!phone) return res.status(400).send({ errorMessage: "This ticket has no phone number. Enter one to send the SMS to" });
+  if (!phone) return res.status(400).send({ errorMessage: tr("This ticket has no phone number. Enter one to send the SMS to") });
   if ((ticket.smsResends?.length || 0) >= MAX_SMS_RESENDS) {
-    return res.status(409).send({ errorMessage: `This ticket's SMS has already been sent again ${MAX_SMS_RESENDS} times` });
+    return res.status(409).send({ errorMessage: tr("This ticket's SMS has already been sent again {max} times", { max: MAX_SMS_RESENDS }) });
   }
   ticket.phone = phone.replace(/^\+/, "");
   ticket.smsStatus = routeFor(phone) ? "sent" : "unrouted";
@@ -299,17 +303,17 @@ router.post("/:id/tickets/:key/email", ensureUserAuthorized, async (req, res) =>
   if (!event) return;
   const ticket = await loadTicket(req, res, event);
   if (!ticket) return;
-  if (!emailConfigured()) return res.status(409).send({ errorMessage: "Email is not set up on this server yet" });
+  if (!emailConfigured()) return res.status(409).send({ errorMessage: tr("Email is not set up on this server yet") });
   const typed = req.body?.email;
   const given = typed === undefined || typed === null || String(typed).trim() === "" ? null : validEmail(typed);
   if (typed !== undefined && typed !== null && String(typed).trim() !== "" && !given) {
-    return res.status(400).send({ errorMessage: "That email address does not look right" });
+    return res.status(400).send({ errorMessage: tr("That email address does not look right") });
   }
   const to = given || validEmail(ticket.buyer?.email);
-  if (!to) return res.status(400).send({ errorMessage: "This ticket has no email address. Enter one to send it to" });
+  if (!to) return res.status(400).send({ errorMessage: tr("This ticket has no email address. Enter one to send it to") });
   const before = await ticketEmailInfo(ticket);
   if (before.resends >= MAX_EMAIL_RESENDS) {
-    return res.status(409).send({ errorMessage: `This ticket's email has already been sent again ${MAX_EMAIL_RESENDS} times` });
+    return res.status(409).send({ errorMessage: tr("This ticket's email has already been sent again {max} times", { max: MAX_EMAIL_RESENDS }) });
   }
   if (given && given !== ticket.buyer?.email) {
     ticket.buyer = { name: ticket.buyer?.name, email: given };
@@ -324,12 +328,12 @@ router.get("/:id/attendees.csv", ensureUserAuthorized, async (req, res) => {
   const event = await loadManagedEvent(req, res);
   if (!event) return;
   const tickets = await ticketModel.find({ event: event._id }).sort({ createdAt: 1, _id: 1 });
-  const rows = [["ticket", "package", "status", "phone", "buyer", "email", "amount", "currency", "purchased_at", "checked_in_at"]];
+  const rows = [[msg("ticket"), msg("package"), msg("status"), msg("phone"), msg("buyer"), msg("email"), msg("amount"), msg("currency"), msg("purchased_at"), msg("checked_in_at")].map((heading) => tr(heading) as any)];
   for (const t of tickets as any[]) {
     rows.push([
       ticketRef(t),
       t.ticketPackage?.title,
-      t.status,
+      tr(t.status ?? ""),
       toInternational(t.payment?.phone ?? t.momoPayload?.payer?.partyId) || "",
       t.buyer?.name,
       t.buyer?.email,
@@ -342,7 +346,7 @@ router.get("/:id/attendees.csv", ensureUserAuthorized, async (req, res) => {
   const name = `${event.title}`.replace(/[^a-z0-9]+/gi, "-").toLowerCase() || "event";
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", `attachment; filename="${name}-attendees.csv"`);
-  res.send(csvText(rows));
+  res.send(csvFile(rows));
 });
 
 /** One SMS to every distinct ticket holder of the event, prefixed with the event title. */
@@ -350,8 +354,8 @@ router.post("/:id/broadcast", ensureUserAuthorized, async (req, res) => {
   const event = await loadManagedEvent(req, res);
   if (!event) return;
   const message = String(req.body?.message || "").trim();
-  if (!message) return res.status(400).send({ errorMessage: "Write the message to send" });
-  if (message.length > BROADCAST_MAX) return res.status(400).send({ errorMessage: `Keep the message under ${BROADCAST_MAX} characters` });
+  if (!message) return res.status(400).send({ errorMessage: tr("Write the message to send") });
+  if (message.length > BROADCAST_MAX) return res.status(400).send({ errorMessage: tr("Keep the message under {max} characters", { max: BROADCAST_MAX }) });
   const tickets = await ticketModel.find({ event: event._id }).select("payment.phone momoPayload.payer.partyId");
   const phones = new Set<string>();
   for (const t of tickets as any[]) {
@@ -368,24 +372,24 @@ router.post("/:id/status", ensureUserAuthorized, async (req, res) => {
   if (!event) return;
   const action = String(req.body?.action || "");
   const status = Object.prototype.hasOwnProperty.call(ACTIONS, action) ? ACTIONS[action] : null;
-  if (!status) return res.status(400).send({ errorMessage: "Choose postpone, cancel or resume" });
+  if (!status) return res.status(400).send({ errorMessage: tr("Choose postpone, cancel or resume") });
   const state = eventState(event);
   const over = endOf(event) <= new Date();
-  const refuse = (errorMessage: string) => res.status(409).send({ errorMessage });
+  const refuse = (errorMessage: string) => res.status(409).send({ errorMessage: tr(errorMessage) });
 
   if (action === "resume") {
-    if (state !== "postponed" && state !== "cancelled") return refuse("This event is already going ahead");
-    if (over) return refuse("Its dates have passed. Save new dates first");
+    if (state !== "postponed" && state !== "cancelled") return refuse(msg("This event is already going ahead"));
+    if (over) return refuse(msg("Its dates have passed. Save new dates first"));
   } else if (state === "ended") {
-    return refuse("This event has already ended");
+    return refuse(msg("This event has already ended"));
   } else if (action === "postpone" && state === "cancelled") {
-    return refuse("This event is cancelled. Undo the cancellation first");
+    return refuse(msg("This event is cancelled. Undo the cancellation first"));
   }
   try {
     const updated = await eventModel.findByIdAndUpdate(event._id, { $set: { status } }, { new: true });
     res.send(publicEvent(updated));
   } catch (err) {
-    res.status(500).send({ errorMessage: `${err}` });
+    res.status(500).send({ errorMessage: failureText(err) });
   }
 });
 
@@ -401,7 +405,7 @@ router.post("/", ensureUserAuthorized, requireRole("admin", "organiser"), async 
     };
     res.status(201).send(await createEvent(doc));
   } catch (err) {
-    res.status(400).send({ errorMessage: `${err}` });
+    res.status(400).send({ errorMessage: failureText(err) });
   }
 });
 
@@ -432,7 +436,7 @@ router.put("/:id", ensureUserAuthorized, async (req, res) => {
     await holdSeats(waiting);
     res.send(updated);
   } catch (err) {
-    res.status(400).send({ errorMessage: `${err}` });
+    res.status(400).send({ errorMessage: failureText(err) });
   }
 });
 

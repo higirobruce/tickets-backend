@@ -33,6 +33,15 @@ const COPY = {
     signupBody: (org: string) => `Merci${org ? `, ${org}` : ""}. Votre compte attend l'activation par notre équipe. Nous vous écrirons dès qu'il sera actif.`,
     rejectedSubject: (id: string) => `Paiement ${id} non confirmé`,
     rejectedBody: (id: string) => `Le paiement ${id} n'a pas pu être confirmé. Aucun billet n'a été émis. Contactez-nous si vous avez payé.`,
+    newSubject: (who: string) => `Nouvel organisateur en attente : ${who}`,
+    newBody: "Un nouvel organisateur s'est inscrit et attend son activation.",
+    newButton: "Voir les comptes",
+    newHere: "Activez-le ici :",
+    organisation: "Organisation",
+    name: "Nom",
+    email: "E-mail",
+    phone: "Téléphone",
+    colon: " :",
   },
   en: {
     hello: (name?: string) => (name ? `Hello ${name},` : "Hello,"),
@@ -54,6 +63,15 @@ const COPY = {
     signupBody: (org: string) => `Thank you${org ? `, ${org}` : ""}. Your account is waiting for our team to activate it. We will email you as soon as it is active.`,
     rejectedSubject: (id: string) => `Payment ${id} not confirmed`,
     rejectedBody: (id: string) => `Payment ${id} could not be confirmed. No ticket was issued. Contact us if you paid.`,
+    newSubject: (who: string) => `New organiser waiting: ${who}`,
+    newBody: "A new organiser has signed up and is waiting to be activated.",
+    newButton: "Review accounts",
+    newHere: "Activate it here:",
+    organisation: "Organisation",
+    name: "Name",
+    email: "Email",
+    phone: "Phone",
+    colon: ":",
   },
 } as const;
 
@@ -157,15 +175,16 @@ export function signupReceivedEmail(lang: EmailLanguage, organisation: string): 
 }
 
 /** For the platform's admins: someone signed up and waits to be activated. */
-export function newSignupEmail(a: { organisation?: string; name: string; email: string; phone?: string }, link: string): Built {
-  const rows = [["Organisation", a.organisation], ["Name", a.name], ["Email", a.email], ["Phone", a.phone]].filter(([, v]) => v) as [string, string][];
-  const subject = `New organiser waiting: ${a.organisation || a.name}`;
+export function newSignupEmail(a: { organisation?: string; name: string; email: string; phone?: string }, link: string, lang: EmailLanguage = "en"): Built {
+  const t = COPY[lang];
+  const rows = [[t.organisation, a.organisation], [t.name, a.name], [t.email, a.email], [t.phone, a.phone]].filter(([, v]) => v) as [string, string][];
+  const subject = t.newSubject(a.organisation || a.name);
   return {
     subject,
-    text: `${subject}\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}\nActivate it here: ${link}`,
-    html: shell("en", {
+    text: `${subject}\n${rows.map(([k, v]) => `${k}${t.colon} ${v}`).join("\n")}\n${t.newHere} ${link}`,
+    html: shell(lang, {
       preheader: subject,
-      body: `${p("A new organiser has signed up and is waiting to be activated.")}${rows.map(([k, v]) => p(`<span style="color:${SOFT}">${escape(k)}</span><br><strong>${escape(v)}</strong>`, "margin-bottom:10px")).join("")}${p(button("Review accounts", link), "margin-top:18px")}`,
+      body: `${p(escape(t.newBody))}${rows.map(([k, v]) => p(`<span style="color:${SOFT}">${escape(k)}</span><br><strong>${escape(v)}</strong>`, "margin-bottom:10px")).join("")}${p(button(t.newButton, link), "margin-top:18px")}`,
     }),
   };
 }

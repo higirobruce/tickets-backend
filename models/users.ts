@@ -28,6 +28,8 @@ export const userSchema = new mongoose.Schema(
     // none and are verified against the legacy shared salt.
     salt: String,
     profilePictureUrl: String,
+    /** "en" or "fr", once they have chosen one on the website: for what is sent to them later. */
+    language: String,
     /** "pending" | "active" | "deactivated"; none on older accounts, which are active. */
     status: String,
     /** Who changed the status, and when. */

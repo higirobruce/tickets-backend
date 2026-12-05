@@ -18,6 +18,7 @@ import agentRoute from "./routes/routeAgent";
 import smsRoute from "./routes/routeSms";
 import { uploadsDir } from "./services/uploads";
 import { acceptPublicIds, hideIds } from "./services/publicIds";
+import { failureText, languageContext, tr } from "./services/i18n";
 
 const app: Express = express();
 
@@ -37,6 +38,8 @@ app.use(
 
 app.use(express.json({ limit: "5mb" }));
 app.use(express.urlencoded({ extended: true, limit: "5mb" }));
+// After the body is read, so the language holds for everything that answers the request.
+app.use(languageContext);
 
 // Database ids stay inside: responses carry stand-ins, and requests are translated back.
 app.set("json replacer", hideIds);
@@ -50,7 +53,7 @@ const limiter = (max: number, windowMinutes = 15, exempt?: (req: Request) => boo
     standardHeaders: true,
     legacyHeaders: false,
     skip: (req) => isTest || Boolean(exempt?.(req)),
-    message: { errorMessage: "Too many requests, please try again later" },
+    message: () => ({ errorMessage: tr("Too many requests, please try again later") }),
   });
 
 const LOOPBACK = ["127.0.0.1", "::1", "::ffff:127.0.0.1"];
@@ -131,13 +134,14 @@ app.use("/badges", badgesRoute);
 app.use("/uploads", uploadsRoute);
 
 app.use((req: Request, res: Response) => {
-  res.status(404).send({ errorMessage: "Not found" });
+  res.status(404).send({ errorMessage: tr("Not found") });
 });
 
 app.use((err: any, req: Request, res: Response, next: NextFunction) => {
   console.error(err);
   if (res.headersSent) return next(err);
-  res.status(500).send({ errorMessage: `${err?.message || err}` });
+  // A request that failed while its body was read never reached the language step above.
+  languageContext(req, res, () => res.status(500).send({ errorMessage: failureText(err, undefined, `${err?.message || err}`) }));
 });
 
 export default app;

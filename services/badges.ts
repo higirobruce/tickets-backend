@@ -4,6 +4,7 @@ import { badgeModel } from "../models/badges";
 import { eventModel } from "../models/events";
 import { ALPHABET } from "./ticketCodes";
 import { webUrl } from "./tickets";
+import { msg } from "./i18n";
 
 export interface BadgeRole {
   key: string;
@@ -18,19 +19,22 @@ export interface BadgeRole {
 }
 
 export const BADGE_ROLES: BadgeRole[] = [
-  { key: "security", label: "Security", code: "SEC", color: "#C62828", ink: "#FFFFFF", zones: ["All areas"] },
-  { key: "media", label: "Media", code: "MED", color: "#1565C0", ink: "#FFFFFF", zones: ["Stage front", "Press area"] },
-  { key: "protocol", label: "Protocol", code: "PRO", color: "#AD1457", ink: "#FFFFFF", zones: ["VIP", "Backstage"] },
-  { key: "promoters", label: "Promoters", code: "PRM", color: "#F5A623", ink: "#2D0A3F", zones: ["Public areas"] },
-  { key: "agents", label: "Agents", code: "AGT", color: "#2E7D32", ink: "#FFFFFF", zones: ["Ticket desks", "Public areas"] },
-  { key: "gate", label: "Gate scanners", code: "GSC", color: "#2D0A3F", ink: "#F5A623", zones: ["Entry gates"] },
+  { key: "security", label: msg("Security"), code: "SEC", color: "#C62828", ink: "#FFFFFF", zones: [msg("All areas")] },
+  { key: "media", label: msg("Media"), code: "MED", color: "#1565C0", ink: "#FFFFFF", zones: [msg("Stage front"), msg("Press area")] },
+  { key: "protocol", label: msg("Protocol"), code: "PRO", color: "#AD1457", ink: "#FFFFFF", zones: [msg("VIP"), msg("Backstage")] },
+  { key: "promoters", label: msg("Promoters"), code: "PRM", color: "#F5A623", ink: "#2D0A3F", zones: [msg("Public areas")] },
+  { key: "agents", label: msg("Agents"), code: "AGT", color: "#2E7D32", ink: "#FFFFFF", zones: [msg("Ticket desks"), msg("Public areas")] },
+  { key: "gate", label: msg("Gate scanners"), code: "GSC", color: "#2D0A3F", ink: "#F5A623", zones: [msg("Entry gates")] },
 ];
 
-export const IN_HOUSE = "In-house";
+export const IN_HOUSE = msg("In-house");
 export const MAX_ZONES = 8;
 export const MAX_ZONE_LENGTH = 40;
 export const TOKEN_LENGTH = 12;
 const TOKEN = new RegExp(`^[${ALPHABET}]{${TOKEN_LENGTH}}$`);
+
+/** The zones the server sets up by itself: only these are translated; what an organiser typed stays as typed. */
+export const DEFAULT_ZONES = new Set(BADGE_ROLES.flatMap((r) => r.zones));
 
 export const roleByKey = (key: unknown) => BADGE_ROLES.find((r) => r.key === key);
 

@@ -4,6 +4,8 @@ import PDFDocument from "pdfkit";
 import QRCode from "qrcode";
 import sharp from "sharp";
 import { readBadgePhoto } from "./badgePhotos";
+import { currentLocale, tr } from "./i18n";
+import { DEFAULT_ZONES, IN_HOUSE } from "./badges";
 
 /** One badge as it is drawn: everything already worked out. */
 export interface BadgeArt {
@@ -117,7 +119,7 @@ function drawBadge(doc: PDFKit.PDFDocument, f: ReturnType<typeof loadFonts>, ox:
     doc.image(photo, X(15.5) - mm(11), Y(38) - mm(11), { width: mm(22), height: mm(22) });
     doc.restore();
   } else {
-    doc.fillColor(MUTED).font(f.semibold).fontSize(5).text("PHOTO", X(15.5) - mm(8), Y(38) - mm(1), { width: mm(16), align: "center", lineBreak: false });
+    doc.fillColor(MUTED).font(f.semibold).fontSize(5).text(tr("PHOTO"), X(15.5) - mm(8), Y(38) - mm(1), { width: mm(16), align: "center", lineBreak: false });
   }
   doc.polygon(...hex).lineWidth(mm(1.1)).lineJoin("miter").stroke(art.color);
 
@@ -130,25 +132,27 @@ function drawBadge(doc: PDFKit.PDFDocument, f: ReturnType<typeof loadFonts>, ox:
       if (qr.data[r * qr.size + c]) doc.rect(X(34) + c * cell, Y(28) + r * cell, cell + 0.2, cell + 0.2).fill();
     }
   }
-  doc.fillColor(MUTED).font(f.bold).fontSize(3.8).text("SCAN TO VERIFY", X(32.5), Y(45), { width: mm(17.5), align: "center", lineBreak: false, characterSpacing: 0.3 });
+  doc.fillColor(MUTED).font(f.bold).fontSize(3.8);
+  oneLine(doc, f.bold, tr("SCAN TO VERIFY"), X(31.5), Y(45), mm(19.5), 3.8, 2.8, { align: "center", characterSpacing: 0.3 });
 
   // The person
   doc.fillColor(PLUM);
   nameBox(doc, f.bold, art.name, X(3), Y(49.5), mm(48), mm(9), 11, 7);
-  const org = art.organisation;
+  // Only the server's own word is translated; an organisation typed by a person stays as typed.
+  const org = art.organisation === IN_HOUSE ? tr(IN_HOUSE) : art.organisation;
   doc.font(f.semibold).fontSize(5.5);
   const pill = Math.min(mm(46), doc.widthOfString(org) + mm(8));
   doc.roundedRect(X(27) - pill / 2, Y(59.4), pill, mm(5), mm(2.5)).lineWidth(0.4).fillAndStroke("#FFFFFF", LINE);
   doc.circle(X(27) - pill / 2 + mm(2.6), Y(61.9), mm(0.9)).fill(LOGO);
   doc.fillColor(PLUM);
   oneLine(doc, f.semibold, org, X(27) - pill / 2 + mm(4.5), Y(60.9), pill - mm(6), 5.5, 4.5);
-  doc.fillColor(MUTED).font(f.regular).fontSize(4.8).text(`Access: ${art.zones.join(", ") || "none"}`, X(3), Y(66.4), { width: mm(48), height: mm(5), align: "center", ellipsis: true });
+  doc.fillColor(MUTED).font(f.regular).fontSize(4.8).text(tr("Access: {zones}", { zones: art.zones.map((zone) => (DEFAULT_ZONES.has(zone) ? tr(zone) : zone)).join(", ") || tr("none") }), X(3), Y(66.4), { width: mm(48), height: mm(5), align: "center", ellipsis: true });
 
   // The role band
   doc.fillColor(art.ink);
-  oneLine(doc, f.bold, art.roleLabel.toUpperCase(), X(3), Y(74.6), mm(48), 12.5, 8, { align: "center", characterSpacing: 0.6 });
+  oneLine(doc, f.bold, tr(art.roleLabel).toLocaleUpperCase(currentLocale()), X(3), Y(74.6), mm(48), 12.5, 8, { align: "center", characterSpacing: 0.6 });
   doc.fillColor(art.ink).opacity(0.85);
-  doc.font(f.semibold).fontSize(5.2).text(`ID ${art.staffId}`, X(3), Y(81.4), { width: mm(48), align: "center", lineBreak: false });
+  doc.font(f.semibold).fontSize(5.2).text(tr("ID {id}", { id: art.staffId }), X(3), Y(81.4), { width: mm(48), align: "center", lineBreak: false });
   doc.opacity(1);
 }
 
@@ -213,7 +217,7 @@ export async function renderBadges(badges: BadgeArt[], layout: BadgeLayout, titl
         drawBadge(doc, f, ox, oy, item.art, item.photo, item.qr, 0);
         cropMarks(doc, ox, oy);
       });
-      doc.fillColor(MUTED).font(f.regular).fontSize(6).text(`${title} · page ${p + 1} of ${pages}`, mm(10), mm(290), { width: mm(190), align: "center", lineBreak: false });
+      doc.fillColor(MUTED).font(f.regular).fontSize(6).text(tr("{title} · page {page} of {pages}", { title, page: p + 1, pages }), mm(10), mm(290), { width: mm(190), align: "center", lineBreak: false });
     }
   }
   doc.end();

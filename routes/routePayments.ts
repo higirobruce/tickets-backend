@@ -6,6 +6,7 @@ import { phoneCountries } from "../services/sms/routes";
 import { callProvider, checkPayment, startPayment } from "../services/payments";
 import { merchantList } from "../services/merchantProfiles";
 import { ONLINE_OFF, onlinePayments } from "../services/selling";
+import { failureText, msg, tr } from "../services/i18n";
 
 const router = Router();
 
@@ -15,12 +16,14 @@ const router = Router();
  */
 function whileOnline(req: Request, res: Response, next: NextFunction) {
   if (onlinePayments()) return next();
-  res.status(403).send({ errorMessage: ONLINE_OFF });
+  res.status(403).send({ errorMessage: tr(ONLINE_OFF) });
 }
 
 /** A provider fault is 502 with its message; anything else is ours and goes to the app's 500 handler. */
 export function fail(res: Response, next: NextFunction, err: unknown) {
-  if (err instanceof ProviderError) return res.status(502).send({ errorMessage: err.message });
+  if (err instanceof ProviderError) {
+    return res.status(502).send({ errorMessage: failureText(err, msg("The payment provider could not be reached. Try again"), err.message) });
+  }
   next(err);
 }
 
@@ -59,9 +62,9 @@ router.post("/start", whileOnline, async (req, res, next) => {
 router.post("/lookup", whileOnline, async (req, res, next) => {
   const { provider: id, phone } = req.body || {};
   const provider = getProvider(String(id));
-  if (!provider?.lookup) return res.status(400).send({ errorMessage: "This payment method cannot look up accounts" });
+  if (!provider?.lookup) return res.status(400).send({ errorMessage: tr("This payment method cannot look up accounts") });
   if (provider.phone && (typeof phone !== "string" || !new RegExp(provider.phone.pattern).test(phone))) {
-    return res.status(400).send({ errorMessage: provider.phone.hint });
+    return res.status(400).send({ errorMessage: tr(provider.phone.hint) });
   }
   try {
     res.send(await callProvider(() => provider.lookup!(phone)));
@@ -79,7 +82,7 @@ const handleCallback = async (req: Request, res: Response, next: NextFunction) =
   const refId = provider?.callbackRef?.(req);
   try {
     const payment = refId ? await paymentModel.findOne({ refId: String(refId), provider: provider!.id }) : null;
-    if (!payment) return res.status(404).send({ errorMessage: "Unknown payment reference" });
+    if (!payment) return res.status(404).send({ errorMessage: tr("Unknown payment reference") });
     const result = await checkPayment(payment.refId);
     res.status(result.code >= 500 ? 500 : 200).send({ received: true, status: result.body?.status });
   } catch (err) {

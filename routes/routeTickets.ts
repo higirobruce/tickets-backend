@@ -13,6 +13,7 @@ import { paidAmount, paidCurrency } from "../services/reporting";
 import { formatDateTime } from "../services/format";
 import { ticketKey, ticketQuery } from "../services/ticketCodes";
 import { ownerIsActive } from "../services/accounts";
+import { currentLocale, failureText, msg, tr } from "../services/i18n";
 
 let router = Router();
 
@@ -40,7 +41,7 @@ async function publicTicket(ticket: any) {
   };
 }
 
-const NOT_ASSIGNED = "You are not assigned to this event";
+const NOT_ASSIGNED = msg("You are not assigned to this event");
 
 /** Selling agents have no business with the gate or with ticket lists. */
 const gateRoles = requireRole("admin", "organiser", "staff");
@@ -52,14 +53,14 @@ async function mayHandle(user: AuthUser, ticket: any) {
 }
 
 function sendError(res: Response, err: unknown, status = 500) {
-  res.status(status).send({ errorMessage: `${err}` });
+  res.status(status).send({ errorMessage: failureText(err) });
 }
 
 router.get("/", ensureUserAuthorized, gateRoles, async (req, res) => {
   try {
     const event = typeof req.query.event === "string" ? req.query.event : undefined;
     const scope = await ticketScope(req.user!, event);
-    if (!scope) return res.status(403).send({ errorMessage: "You do not manage this event" });
+    if (!scope) return res.status(403).send({ errorMessage: tr("You do not manage this event") });
     res.send(await getAllTickets(scope));
   } catch (err) {
     sendError(res, err);
@@ -70,16 +71,16 @@ router.get("/", ensureUserAuthorized, gateRoles, async (req, res) => {
 const openOnWebsite = (showOnly: (req: Request) => boolean) => async (req: Request, res: Response) => {
   const ticket = await findTicket(String(req.params.key));
   if (ticket) res.redirect(ticketPage(ticket, showOnly(req)));
-  else res.status(404).send({ errorMessage: "Ticket not found" });
+  else res.status(404).send({ errorMessage: tr("Ticket not found") });
 };
 router.get("/show/:key", publicTicketMisses, openOnWebsite(() => true));
 router.get("/validate/:key", publicTicketMisses, openOnWebsite((req) => Boolean(req.query.showOnly)));
 
 const consume = async (req: Request, res: Response) => {
   const existing = await findTicket(String(req.params.key));
-  if (!existing) return res.status(404).send({ errorMessage: "Ticket not found" });
+  if (!existing) return res.status(404).send({ errorMessage: tr("Ticket not found") });
   if (!(await mayHandle(req.user!, existing))) {
-    return res.status(403).send({ errorMessage: "This ticket is not for one of your events" });
+    return res.status(403).send({ errorMessage: tr("This ticket is not for one of your events") });
   }
   const ticket = await ticketModel.findOneAndUpdate(
     { _id: existing._id, status: { $in: [Statuses.pending, Statuses.sold] } },
@@ -87,7 +88,7 @@ const consume = async (req: Request, res: Response) => {
     { new: true }
   );
   if (ticket) res.send(ticket);
-  else res.status(409).send({ errorMessage: "Ticket already admitted" });
+  else res.status(409).send({ errorMessage: tr("Ticket already admitted") });
 };
 router.get("/consume/:key", ensureUserAuthorized, gateRoles, gateTicketMisses, consume);
 router.post("/consume/:key", ensureUserAuthorized, gateRoles, gateTicketMisses, consume);
@@ -104,18 +105,18 @@ function keyFromScan(text: string) {
  */
 const scan = (admit: boolean) => async (req: Request, res: Response) => {
   const key = keyFromScan(String(req.params.code));
-  if (!ticketQuery(key)) return res.status(400).send({ errorMessage: "That code is not a ticket" });
+  if (!ticketQuery(key)) return res.status(400).send({ errorMessage: tr("That code is not a ticket"), refusal: "unknown" });
   const chosen = typeof req.query.event === "string" ? req.query.event : undefined;
   // The gate's event must be one the caller works on, whatever ticket is scanned.
-  if (chosen && !(await ticketScope(req.user!, chosen))) return res.status(403).send({ errorMessage: NOT_ASSIGNED });
+  if (chosen && !(await ticketScope(req.user!, chosen))) return res.status(403).send({ errorMessage: tr(NOT_ASSIGNED), refusal: "not-assigned" });
   const existing = await findTicket(key);
-  if (!existing) return res.status(404).send({ errorMessage: "Ticket not found" });
+  if (!existing) return res.status(404).send({ errorMessage: tr("Ticket not found"), refusal: "unknown" });
   const mine = await mayHandle(req.user!, existing);
-  if (!mine) return res.status(403).send({ errorMessage: "This ticket is not for one of your events" });
+  if (!mine) return res.status(403).send({ errorMessage: tr("This ticket is not for one of your events"), refusal: "other-event" });
   if (chosen && String(existing.event) !== chosen) {
     // Another of their events can be named; they work on both.
     const [there, here] = await Promise.all([eventModel.findById(existing.event).select("title"), eventModel.findById(chosen).select("title")]);
-    return res.status(403).send({ errorMessage: `This ticket is for ${there?.title || "another event"}, not ${here?.title || "this event"}` });
+    return res.status(403).send({ errorMessage: tr("This ticket is for {there}, not {here}", { there: there?.title || tr("another event"), here: here?.title || tr("this event") }), refusal: "other-event" });
   }
   const event = existing.event ? publicEvent(await eventModel.findById(existing.event)) : null;
   if (!admit) return res.send({ ticket: existing, event, admitted: false });
@@ -126,8 +127,10 @@ const scan = (admit: boolean) => async (req: Request, res: Response) => {
     { new: true }
   );
   if (!ticket) {
+    const admittedAt = formatDateTime(existing.updatedAt, currentLocale());
     return res.status(409).send({
-      errorMessage: `Ticket already admitted at ${formatDateTime(existing.updatedAt) || "an earlier scan"}`,
+      errorMessage: admittedAt ? tr("Ticket already admitted at {when}", { when: admittedAt }) : tr("Ticket already admitted at an earlier scan"),
+      refusal: "used",
       ticket: existing,
       event,
       admitted: false,
@@ -142,7 +145,7 @@ router.post("/scan/:code", ensureUserAuthorized, gateRoles, gateTicketMisses, sc
 router.get("/count", ensureUserAuthorized, gateRoles, async (req, res) => {
   const event = typeof req.query.event === "string" ? req.query.event : undefined;
   const scope = event ? await ticketScope(req.user!, event) : null;
-  if (!scope) return res.status(403).send({ errorMessage: NOT_ASSIGNED });
+  if (!scope) return res.status(403).send({ errorMessage: tr(NOT_ASSIGNED) });
   const [total, admitted] = await Promise.all([ticketModel.countDocuments(scope), ticketModel.countDocuments({ ...scope, status: Statuses.consumed })]);
   res.send({ admitted, total });
 });
@@ -152,7 +155,7 @@ router.get("/summary", ensureUserAuthorized, gateRoles, async (req, res) => {
     const event = typeof req.query.event === "string" ? req.query.event : undefined;
     const from = typeof req.query.from === "string" ? new Date(req.query.from) : undefined;
     const scope = await ticketScope(req.user!, event);
-    if (!scope) return res.status(403).send({ errorMessage: "You do not manage this event" });
+    if (!scope) return res.status(403).send({ errorMessage: tr("You do not manage this event") });
     res.send(await getTicketsSummary({ scope, from }));
   } catch (err) {
     sendError(res, err);
@@ -163,7 +166,7 @@ router.get("/summary", ensureUserAuthorized, gateRoles, async (req, res) => {
 router.get("/:key", publicTicketMisses, async (req, res) => {
   const ticket = await findTicket(String(req.params.key));
   if (ticket) res.send(await publicTicket(ticket));
-  else res.status(404).send({ errorMessage: "Ticket not found" });
+  else res.status(404).send({ errorMessage: tr("Ticket not found") });
 });
 
 export default router;

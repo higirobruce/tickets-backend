@@ -1,4 +1,5 @@
 import type { PaymentProvider } from "./types";
+import { msg } from "../i18n";
 
 /** Builds the payload shape the old PAYMENTS_MODE=mock stored, so existing momoPayload consumers keep working. */
 function successResult(refId: string, amount: number, currency: string, phone?: string) {
@@ -19,9 +20,9 @@ function successResult(refId: string, amount: number, currency: string, phone?: 
 export function mockProvider(): PaymentProvider {
   return {
     id: "mock",
-    label: "Test mode",
+    label: msg("Test mode"),
     currencies: [],
-    phone: { countryCode: "257", pattern: "^[67]\\d{7}$", hint: "8 digits starting with 6 or 7" },
+    phone: { countryCode: "257", pattern: "^[67]\\d{7}$", hint: msg("8 digits starting with 6 or 7") },
     start: async ({ refId, amount, currency, phone }) => successResult(refId, amount, currency, phone),
     status: async (payment) => {
       const payload = payment.payload || {};

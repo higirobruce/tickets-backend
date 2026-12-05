@@ -5,10 +5,11 @@ import { queueEmail, emailConfigured } from "./outbox";
 import { activatedEmail, newSignupEmail, paymentRejectedEmail, resetEmail, signupReceivedEmail, ticketEmail, EmailLanguage } from "./emailTemplates";
 import { ticketKey } from "./ticketCodes";
 import { webUrl } from "./tickets";
+import { msg, requestLanguage } from "./i18n";
 
 export { emailConfigured };
 
-export const EMAIL_NEEDED = "Enter a valid email address: the tickets are sent to it";
+export const EMAIL_NEEDED = msg("Enter a valid email address: the tickets are sent to it");
 
 /** An organiser can ask for one ticket's email again this many times, so a typing slip never becomes a flood. */
 export const MAX_EMAIL_RESENDS = 5;
@@ -28,8 +29,12 @@ export function maskedEmail(email?: string | null) {
   return `${name[0]}${"•".repeat(Math.min(4, Math.max(1, name.length - 1)))}@${domain}`;
 }
 
-/** Burundi (fr, rn) reads French; everyone else English. Without a phone, French like the SMS. */
-export function emailLanguage(phone?: string | null): EmailLanguage {
+/**
+ * What the person chose on the website, when we know it. Otherwise their phone's country: Burundi (fr, rn)
+ * reads French, everyone else English, and without a phone French like the SMS.
+ */
+export function emailLanguage(phone?: string | null, chosen?: string | null): EmailLanguage {
+  if (chosen === "fr" || chosen === "en") return chosen;
   if (!phone) return "fr";
   // The country's SMS route decides when there is one; a number from a country with no route reads English.
   const lang = routeFor(phone)?.language ?? (String(phone).replace(/\D/g, "").startsWith("257") ? "fr" : "en");
@@ -50,8 +55,10 @@ async function queue(message: Parameters<typeof queueEmail>[0]) {
 
 export interface TicketEmailOptions {
   name?: string | null;
-  /** The language of the buyer's phone; the email follows it. */
+  /** The language of the buyer's phone; the email follows it unless `language` says otherwise. */
   phone?: string | null;
+  /** The language the buyer chose on the website. */
+  language?: string | null;
   resend?: boolean;
   by?: any;
 }
@@ -64,7 +71,7 @@ export async function emailTickets(to: string, tickets: any[], event: any | null
       ticket,
       event,
       name: options.name,
-      language: emailLanguage(options.phone),
+      language: emailLanguage(options.phone, options.language),
       link: `${webUrl()}/tickets/${ticketKey(ticket)}?showOnly=1`,
     });
     queued = (await queue({ kind: "tickets", to, ...built, tickets: [ticket._id], resend: options.resend, by: options.by })) && queued;
@@ -73,30 +80,35 @@ export async function emailTickets(to: string, tickets: any[], event: any | null
 }
 
 export async function emailPasswordReset(to: string, link: string, phone?: string | null) {
-  return queue({ kind: "reset", to, ...resetEmail(emailLanguage(phone), link), sensitive: true });
+  // Whoever asks for the reset is the one who reads it.
+  return queue({ kind: "reset", to, ...resetEmail(emailLanguage(phone, requestLanguage()), link), sensitive: true });
 }
 
-export async function emailAccountActive(to: string, link: string, phone?: string | null) {
-  return queue({ kind: "activated", to, ...activatedEmail(emailLanguage(phone), link) });
+export async function emailAccountActive(to: string, link: string, phone?: string | null, language?: string | null) {
+  return queue({ kind: "activated", to, ...activatedEmail(emailLanguage(phone, language), link) });
 }
 
-export async function emailSignupReceived(to: string, organisation: string, phone?: string | null) {
-  return queue({ kind: "signup", to, ...signupReceivedEmail(emailLanguage(phone), organisation) });
+export async function emailSignupReceived(to: string, organisation: string, phone?: string | null, language?: string | null) {
+  return queue({ kind: "signup", to, ...signupReceivedEmail(emailLanguage(phone, language), organisation) });
 }
 
 /** Tells every active admin with an email address that an organiser is waiting to be activated. */
 export async function emailAdminsNewSignup(account: { organisation?: string; firstName?: string; lastName?: string; email: string; phone?: string }) {
   if (!emailConfigured()) return 0;
-  const admins = await userModel.find({ role: "admin", email: { $exists: true, $ne: "" }, status: { $nin: ["pending", "deactivated"] } }).select("email");
+  const admins = await userModel.find({ role: "admin", email: { $exists: true, $ne: "" }, status: { $nin: ["pending", "deactivated"] } }).select("email language");
   const name = [account.firstName, account.lastName].filter(Boolean).join(" ") || account.email;
-  const built = newSignupEmail({ organisation: account.organisation, name, email: account.email, phone: account.phone }, `${webUrl()}/admin/platform`);
+  const about = { organisation: account.organisation, name, email: account.email, phone: account.phone };
   let queued = 0;
-  for (const admin of admins) if (await queue({ kind: "signup-admin", to: admin.email, ...built })) queued++;
+  // Each admin in their own language, whatever the person signing up chose.
+  for (const admin of admins) {
+    const built = newSignupEmail(about, `${webUrl()}/admin/platform`, admin.language === "fr" ? "fr" : "en");
+    if (await queue({ kind: "signup-admin", to: admin.email, ...built })) queued++;
+  }
   return queued;
 }
 
-export async function emailPaymentRejected(to: string, transactionId: string, phone?: string | null) {
-  return queue({ kind: "payment-rejected", to, ...paymentRejectedEmail(emailLanguage(phone), transactionId) });
+export async function emailPaymentRejected(to: string, transactionId: string, phone?: string | null, language?: string | null) {
+  return queue({ kind: "payment-rejected", to, ...paymentRejectedEmail(emailLanguage(phone, language), transactionId) });
 }
 
 export interface TicketEmailInfo {

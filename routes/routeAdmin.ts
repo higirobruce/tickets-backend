@@ -11,6 +11,7 @@ import { isComplimentary, isPaid, paidAmount, paidCurrency, revenueByCurrency, R
 import { notifyActivated, statusOf, textOf } from "../services/accounts";
 import { ledgerCsv, ledgerPage } from "../services/paymentLedger";
 import { validEmail } from "../services/email";
+import { msg, tr } from "../services/i18n";
 
 let router = Router();
 router.use(ensureUserAuthorized, requireRole("admin"));
@@ -94,10 +95,10 @@ router.get("/overview", async (req, res) => {
 router.put("/users/:id", async (req, res) => {
   const id = String(req.params.id);
   const role = req.body?.role;
-  if (!mongoose.Types.ObjectId.isValid(id)) return res.status(404).send({ errorMessage: "User not found" });
-  if (!ROLES.includes(role)) return res.status(400).send({ errorMessage: `Role must be one of ${ROLES.join(", ")}` });
+  if (!mongoose.Types.ObjectId.isValid(id)) return res.status(404).send({ errorMessage: tr("User not found") });
+  if (!ROLES.includes(role)) return res.status(400).send({ errorMessage: tr("Role must be one of {roles}", { roles: ROLES.join(", ") }) });
   const user = await userModel.findByIdAndUpdate(id, { $set: { role } }, { new: true });
-  if (!user) return res.status(404).send({ errorMessage: "User not found" });
+  if (!user) return res.status(404).send({ errorMessage: tr("User not found") });
   res.send(publicUser(user));
 });
 
@@ -109,25 +110,25 @@ router.put("/users/:id", async (req, res) => {
 router.put("/users/:id/profile", async (req, res) => {
   const id = String(req.params.id);
   const user: any = mongoose.Types.ObjectId.isValid(id) ? await userModel.findById(id) : null;
-  if (!user || roleOf(user) !== "organiser") return res.status(404).send({ errorMessage: "Organiser not found" });
+  if (!user || roleOf(user) !== "organiser") return res.status(404).send({ errorMessage: tr("Organiser not found") });
   const { organisation, firstName, lastName, email, phoneNumber } = req.body || {};
-  const refuse = (errorMessage: string) => res.status(400).send({ errorMessage });
+  const refuse = (errorMessage: string) => res.status(400).send({ errorMessage: tr(errorMessage) });
 
   for (const [field, value, missing] of [
-    ["organisation", organisation, "Enter the organisation name"],
-    ["firstName", firstName, "Enter the first name"],
+    ["organisation", organisation, msg("Enter the organisation name")],
+    ["firstName", firstName, msg("Enter the first name")],
     ["lastName", lastName, ""],
   ] as const) {
     if (value === undefined) continue;
     const text = textOf(value);
-    if (text === null) return refuse("Names can be up to 100 characters");
+    if (text === null) return refuse(msg("Names can be up to 100 characters"));
     if (!text && missing) return refuse(missing);
     user[field] = text;
   }
 
   if (email !== undefined) {
     const next = validEmail(email);
-    if (!next) return refuse("Enter a valid email address");
+    if (!next) return refuse(msg("Enter a valid email address"));
     if (next !== user.email) {
       user.email = next;
       user.reset = undefined; // a reset link or code sent for the old address must not still work
@@ -138,14 +139,14 @@ router.put("/users/:id/profile", async (req, res) => {
   if (phoneNumber !== undefined) {
     const countryCode = String(phoneNumber?.countryCode ?? "");
     const phone = String(phoneNumber?.phone ?? "");
-    if (phoneNumber !== null && !(/^\d{1,4}$/.test(countryCode) && /^\d{6,12}$/.test(phone))) return refuse("Enter a valid phone number");
+    if (phoneNumber !== null && !(/^\d{1,4}$/.test(countryCode) && /^\d{6,12}$/.test(phone))) return refuse(msg("Enter a valid phone number"));
     user.phoneNumber = phoneNumber === null ? undefined : { countryCode, phone };
   }
 
   try {
     await user.save();
   } catch (err: any) {
-    if (err?.code === 11000) return res.status(409).send({ errorMessage: "An account with this email already exists" });
+    if (err?.code === 11000) return res.status(409).send({ errorMessage: tr("An account with this email already exists") });
     throw err;
   }
   res.send({ ...publicUser(user), status: statusOf(user) });
@@ -155,12 +156,12 @@ router.put("/users/:id/profile", async (req, res) => {
 router.put("/users/:id/status", async (req, res) => {
   const id = String(req.params.id);
   const status = req.body?.status;
-  if (!mongoose.Types.ObjectId.isValid(id)) return res.status(404).send({ errorMessage: "User not found" });
-  if (status !== "active" && status !== "deactivated") return res.status(400).send({ errorMessage: "Status must be active or deactivated" });
+  if (!mongoose.Types.ObjectId.isValid(id)) return res.status(404).send({ errorMessage: tr("User not found") });
+  if (status !== "active" && status !== "deactivated") return res.status(400).send({ errorMessage: tr("Status must be active or deactivated") });
   const user = await userModel.findById(id);
-  if (!user) return res.status(404).send({ errorMessage: "User not found" });
+  if (!user) return res.status(404).send({ errorMessage: tr("User not found") });
   if (status === "deactivated" && roleOf(user) === "admin") {
-    return res.status(400).send({ errorMessage: "Admin accounts cannot be deactivated" });
+    return res.status(400).send({ errorMessage: tr("Admin accounts cannot be deactivated") });
   }
   if (statusOf(user) !== status) {
     user.status = status;
@@ -216,8 +217,8 @@ router.post("/payments/:refId/release", async (req, res, next) => {
       { returnDocument: "after" }
     );
     if (!released) {
-      if (!(await paymentModel.exists({ refId }))) return res.status(404).send({ errorMessage: "Unknown payment reference" });
-      return res.status(409).send({ errorMessage: "Only a pending payment can be released" });
+      if (!(await paymentModel.exists({ refId }))) return res.status(404).send({ errorMessage: tr("Unknown payment reference") });
+      return res.status(409).send({ errorMessage: tr("Only a pending payment can be released") });
     }
     await releaseReservation(released);
     res.send({ refId, status: PaymentStatuses.expired });

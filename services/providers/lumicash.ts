@@ -1,6 +1,7 @@
 import type { PaymentProvider, StartResult, StatusResult } from "./types";
 import { ProviderConfigError } from "./types";
 import { customerMobile, formatAmount, formatBodyDate, formatTransDate, sign, toRequestId } from "./lumicashSign";
+import { msg } from "../i18n";
 
 const REQUIRED = [
   "LUMICASH_BASE_URL",
@@ -80,7 +81,7 @@ export function lumicashProvider(): PaymentProvider {
     note: "for Lumitel subscribers",
     label: "Lumicash",
     currencies: ["BIF"],
-    phone: { countryCode: "257", pattern: "^\\d{8}$", hint: "8-digit Lumicash number after +257" },
+    phone: { countryCode: "257", pattern: "^\\d{8}$", hint: msg("8-digit Lumicash number after +257") },
 
     async lookup(phone) {
       try {

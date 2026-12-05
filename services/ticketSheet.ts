@@ -4,6 +4,7 @@ import { loadFonts, nameBox, oneLine } from "./badgePdf";
 import { formatDateTime } from "./format";
 import { ticketKey, ticketRef } from "./ticketCodes";
 import { validateUrl } from "./tickets";
+import { currentLocale, tr } from "./i18n";
 
 /** One ticket as it is printed: everything already worked out. */
 export interface TicketArt {
@@ -36,7 +37,7 @@ export function ticketArt(event: any, ticket: any): TicketArt {
   return {
     title,
     subtitle: rest.join(" - "),
-    when: formatDateTime(event.date),
+    when: formatDateTime(event.date, currentLocale()),
     venue: event.location || "",
     name: String(ticket.note || ticket.buyer?.name || "").trim(),
     code: ticketRef(ticket),
@@ -56,7 +57,7 @@ function drawTicket(doc: PDFKit.PDFDocument, f: ReturnType<typeof loadFonts>, ox
   doc.roundedRect(x, oy + margin, width, 106, 8).fill(PLUM);
   const inside = { x: x + 14, width: width - 28 };
   doc.fillColor("#CDB8E0");
-  oneLine(doc, f.regular, "TikEventz ticket", inside.x, oy + margin + 12, inside.width, 8, 8);
+  oneLine(doc, f.regular, tr("TikEventz ticket"), inside.x, oy + margin + 12, inside.width, 8, 8);
   doc.fillColor("#FFFFFF");
   oneLine(doc, f.bold, art.title, inside.x, oy + margin + 28, inside.width, 17, 10);
   if (art.subtitle) oneLine(doc, f.bold, art.subtitle, inside.x, oy + margin + 51, inside.width, 13, 9);
@@ -88,18 +89,18 @@ function drawTicket(doc: PDFKit.PDFDocument, f: ReturnType<typeof loadFonts>, ox
 
   let y = qrTop + QR_SIZE + 8;
   doc.fillColor(FAINT);
-  oneLine(doc, f.regular, "Ticket code", x, y, width, 8, 8, centred);
+  oneLine(doc, f.regular, tr("Ticket code"), x, y, width, 8, 8, centred);
   doc.fillColor(PLUM);
   oneLine(doc, f.bold, art.code, x, y + 11, width, 23, 16, centred);
   y += 44;
   doc.fillColor(FAINT);
-  oneLine(doc, f.regular, "Package", x, y, width, 8, 8, centred);
+  oneLine(doc, f.regular, tr("Package"), x, y, width, 8, 8, centred);
   doc.fillColor(PLUM);
   oneLine(doc, f.bold, art.packageTitle, x, y + 11, width, 13, 9, centred);
   y += 33;
-  doc.roundedRect(ox + CELL.w / 2 - 27, y, 54, 18, 9).fill("#DDF3E4");
+  doc.roundedRect(ox + CELL.w / 2 - 32, y, 64, 18, 9).fill("#DDF3E4");
   doc.fillColor("#1E7A3C");
-  oneLine(doc, f.bold, "Valid", ox + CELL.w / 2 - 27, y + 4.5, 54, 8.5, 8.5, centred);
+  oneLine(doc, f.bold, tr("Valid"), ox + CELL.w / 2 - 32, y + 4.5, 64, 8.5, 8.5, centred);
 }
 
 /** The two dotted lines to cut along. */
@@ -110,8 +111,8 @@ function cutLines(doc: PDFKit.PDFDocument, f: ReturnType<typeof loadFonts>) {
   doc.moveTo(0, CELL.h).lineTo(PAGE.w, CELL.h).stroke();
   doc.restore();
   doc.fillColor(FAINT);
-  oneLine(doc, f.regular, "cut", CELL.w + 3, mm(4), 20, 5, 5);
-  oneLine(doc, f.regular, "cut", mm(4), CELL.h - 8, 20, 5, 5);
+  oneLine(doc, f.regular, tr("cut"), CELL.w + 3, mm(4), 28, 5, 5);
+  oneLine(doc, f.regular, tr("cut"), mm(4), CELL.h - 8, 28, 5, 5);
 }
 
 /** Tickets on A4 pages, four to a page (two across, two down) with nothing between them. Returns the PDF. */

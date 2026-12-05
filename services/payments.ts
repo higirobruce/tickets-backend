@@ -15,6 +15,7 @@ import { paidMerchant } from "./merchantProfiles";
 import { emailConfigured, maskedEmail, validEmail } from "./email";
 import { routeFor, smsRoutes } from "./sms/routes";
 import { isMobileIn, mobileHint } from "./sms/countries";
+import { msg, requestLanguage, tr } from "./i18n";
 
 export const STALE_PENDING_MINUTES = 30;
 /** An ISSUING record untouched this long is assumed orphaned by a crash and may be reclaimed. */
@@ -262,6 +263,7 @@ export async function settlePayment(payment: any, result: StatusResult): Promise
       // The SMS go to the number the buyer chose for them; the payment itself stays with whoever paid.
       phone: claimed.ticketPhone ?? phone,
       buyer: claimed.buyer,
+      language: claimed.language,
       payment: {
         provider: claimed.provider,
         ref: result.providerRef,
@@ -280,7 +282,7 @@ export async function settlePayment(payment: any, result: StatusResult): Promise
     return { code: 200, body: { ...raw, status: "SUCCESSFUL", tickets, sentTo: maskedPhone(claimed.ticketPhone ?? claimed.phone), ...emailedTo(claimed.buyer) } };
   } catch (err) {
     await paymentModel.updateOne({ refId }, { $set: { status: PaymentStatuses.pending, issueError: `${err}` } });
-    return { code: 500, body: { errorMessage: `Payment succeeded but ticket issue failed: ${err}`, refId } };
+    return { code: 500, body: { errorMessage: tr("Payment succeeded but ticket issue failed: {error}", { error: `${err}` }), refId } };
   }
 }
 
@@ -335,7 +337,7 @@ export interface StartRequest {
 }
 
 const MERCHANT_WAITING_LIMIT = 3;
-const USED_ID = "This transaction ID has already been used";
+const USED_ID = msg("This transaction ID has already been used");
 
 const badRequest = (errorMessage: string) => ({ code: 400, body: { errorMessage } });
 
@@ -345,27 +347,27 @@ const badRequest = (errorMessage: string) => ({ code: 400, body: { errorMessage 
  */
 export async function startPayment(r: StartRequest): Promise<{ code: number; body: any }> {
   const provider = getProvider(String(r.provider));
-  if (!provider) return badRequest(`Payment method ${r.provider} is not available`);
+  if (!provider) return badRequest(tr("Payment method {method} is not available", { method: String(r.provider) }));
 
   const event = mongoose.Types.ObjectId.isValid(String(r.eventId)) ? await eventModel.findById(String(r.eventId)) : null;
   const pkgDoc: any = event?.packages?.find((p: any) => String(p._id) === String(r.packageId));
-  if (!event || !pkgDoc || typeof pkgDoc.price !== "number") return badRequest("Choose a ticket package");
+  if (!event || !pkgDoc || typeof pkgDoc.price !== "number") return badRequest(tr("Choose a ticket package"));
   const pkg = pkgDoc.toObject();
   // Legacy events have no `published` field and count as published.
-  if (event.published === false || !(await ownerIsActive(event.owner))) return badRequest("This event is not on sale");
+  if (event.published === false || !(await ownerIsActive(event.owner))) return badRequest(tr("This event is not on sale"));
   const closed = closedReason(event);
   if (closed) return badRequest(closed);
-  if (pkg.soldOut) return { code: 409, body: { errorMessage: `${pkg.title} is sold out` } };
+  if (pkg.soldOut) return { code: 409, body: { errorMessage: tr("{title} is sold out", { title: pkg.title }) } };
   const currency = String(pkg.currency || "");
   if (provider.currencies.length && !provider.currencies.includes(currency)) {
-    return badRequest(`${provider.label} cannot take ${currency}`);
+    return badRequest(tr("{provider} cannot take {currency}", { provider: tr(provider.label), currency }));
   }
 
   let phone: string | undefined;
   if (provider.phone) {
     // Validated exactly as sent: the client owns formatting, so anything else is a client bug to surface.
     if (typeof r.phone !== "string" || !new RegExp(provider.phone.pattern).test(r.phone)) {
-      return badRequest(provider.phone.hint);
+      return badRequest(tr(provider.phone.hint));
     }
     phone = provider.phone.countryCode + r.phone;
   }
@@ -375,20 +377,20 @@ export async function startPayment(r: StartRequest): Promise<{ code: number; bod
   let buyerEmail: string | undefined;
   if (r.buyer?.email !== undefined && r.buyer?.email !== null && String(r.buyer.email).trim() !== "") {
     buyerEmail = validEmail(r.buyer.email) ?? undefined;
-    if (!buyerEmail) return badRequest("That email address does not look right.");
+    if (!buyerEmail) return badRequest(tr("That email address does not look right."));
   }
   let ticketPhone: string | undefined;
   if (r.ticketPhone !== undefined && r.ticketPhone !== null && r.ticketPhone !== "") {
     if (!provider.phone || typeof r.ticketPhone !== "string") {
-      return badRequest(`Number for the tickets: ${provider.phone?.hint ?? "not accepted"}`);
+      return badRequest(tr("Number for the tickets: {hint}", { hint: tr(provider.phone?.hint ?? msg("not accepted")) }));
     }
     const country = r.ticketCountry === undefined || r.ticketCountry === null || r.ticketCountry === "" ? provider.phone.countryCode : String(r.ticketCountry);
     if (country === provider.phone.countryCode) {
-      if (!new RegExp(provider.phone.pattern).test(r.ticketPhone)) return badRequest(`Number for the tickets: ${provider.phone.hint}`);
+      if (!new RegExp(provider.phone.pattern).test(r.ticketPhone)) return badRequest(tr("Number for the tickets: {hint}", { hint: tr(provider.phone.hint) }));
     } else {
       // Another country: only one we can text, and only a mobile number of that country.
-      if (!smsRoutes().some((route) => route.countryCode === country)) return badRequest(`We cannot send tickets by SMS to +${country} numbers yet`);
-      if (!isMobileIn(country, r.ticketPhone)) return badRequest(`Number for the tickets (+${country}): ${mobileHint(country)}`);
+      if (!smsRoutes().some((route) => route.countryCode === country)) return badRequest(tr("We cannot send tickets by SMS to +{country} numbers yet", { country }));
+      if (!isMobileIn(country, r.ticketPhone)) return badRequest(tr("Number for the tickets (+{country}): {hint}", { country, hint: tr(mobileHint(country)) }));
     }
     const other = country + r.ticketPhone;
     if (other !== phone) ticketPhone = other;
@@ -400,14 +402,14 @@ export async function startPayment(r: StartRequest): Promise<{ code: number; bod
   let merchant: Awaited<ReturnType<typeof paidMerchant>> = null;
   if (provider.id === "merchant") {
     merchant = await paidMerchant(r.merchantId);
-    if (!merchant) return badRequest("Choose the merchant code that was paid");
+    if (!merchant) return badRequest(tr("Choose the merchant code that was paid"));
     transactionId = normaliseTransactionId(r.transactionId);
-    if (!transactionId) return badRequest("Enter the transaction ID from your payment message");
-    if (await paymentModel.exists({ claimedTransactionId: transactionId })) return { code: 409, body: { errorMessage: USED_ID } };
+    if (!transactionId) return badRequest(tr("Enter the transaction ID from your payment message"));
+    if (await paymentModel.exists({ claimedTransactionId: transactionId })) return { code: 409, body: { errorMessage: tr(USED_ID) } };
     // Each waiting payment holds seats, so one phone cannot pile them up.
     const waiting = await paymentModel.countDocuments({ provider: "merchant", status: PaymentStatuses.pending, event: event._id, phone });
     if (!r.direct && waiting >= MERCHANT_WAITING_LIMIT) {
-      return { code: 429, body: { errorMessage: "You already have payments waiting for confirmation for this event" } };
+      return { code: 429, body: { errorMessage: tr("You already have payments waiting for confirmation for this event") } };
     }
   }
 
@@ -417,7 +419,9 @@ export async function startPayment(r: StartRequest): Promise<{ code: number; bod
     return {
       code: 409,
       body: {
-        errorMessage: reservation.remaining ? `Only ${reservation.remaining} left for ${pkg.title}` : `${pkg.title} is sold out`,
+        errorMessage: reservation.remaining
+          ? tr("Only {count} left for {title}", { count: reservation.remaining, title: pkg.title })
+          : tr("{title} is sold out", { title: pkg.title }),
         remaining: reservation.remaining,
       },
     };
@@ -425,7 +429,7 @@ export async function startPayment(r: StartRequest): Promise<{ code: number; bod
 
   const refId = randomUUID();
   const amount = pkg.price * quantity;
-  const description = `${quantity} x ${pkg.title} for ${event.title}`;
+  const description = tr("{quantity} x {package} for {event}", { quantity, package: pkg.title, event: event.title });
   let payment;
   try {
     payment = await paymentModel.create({
@@ -440,13 +444,14 @@ export async function startPayment(r: StartRequest): Promise<{ code: number; bod
       quantity,
       reserved: typeof pkg.capacity === "number",
       buyer: r.buyer ? { name: r.buyer.name, email: buyerEmail } : undefined,
+      language: r.direct ? undefined : requestLanguage(), // an agent's language is not the buyer's
       payload: { description },
       ...(transactionId ? { merchant: merchant!, transactionId, claimedTransactionId: transactionId, direct: Boolean(r.direct) } : {}),
     });
   } catch (err: any) {
     // The seats go back if the record could not be written, such as an ID entered twice at once.
     if (typeof pkg.capacity === "number") await giveBackSeats(event._id, pkg._id, quantity);
-    if (err?.code === 11000 && err?.keyPattern?.claimedTransactionId) return { code: 409, body: { errorMessage: USED_ID } };
+    if (err?.code === 11000 && err?.keyPattern?.claimedTransactionId) return { code: 409, body: { errorMessage: tr(USED_ID) } };
     throw err;
   }
 
@@ -466,7 +471,7 @@ export async function startPayment(r: StartRequest): Promise<{ code: number; bod
  */
 export async function checkPayment(refId: string): Promise<{ code: number; body: any }> {
   const payment = await paymentModel.findOne({ refId: String(refId) });
-  if (!payment) return { code: 404, body: { errorMessage: "Unknown payment reference" } };
+  if (!payment) return { code: 404, body: { errorMessage: tr("Unknown payment reference") } };
   if (payment.status === PaymentStatuses.successful) {
     return { code: 200, body: await successfulResponse(payment) };
   }
@@ -484,6 +489,6 @@ export async function checkPayment(refId: string): Promise<{ code: number; body:
     payment.status = PaymentStatuses.pending;
   }
   const provider = getProvider(payment.provider);
-  if (!provider) return { code: 409, body: { errorMessage: "Payment method no longer available" } };
+  if (!provider) return { code: 409, body: { errorMessage: tr("Payment method no longer available") } };
   return settlePayment(payment, await callProvider(() => provider.status(payment)));
 }

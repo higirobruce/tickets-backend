@@ -1,6 +1,7 @@
 import type { PaymentProvider, StatusResult } from "./types";
 import { ProviderConfigError } from "./types";
 import { backendUrl } from "../tickets";
+import { msg } from "../i18n";
 
 const momoBase = () => process.env.MOMO_BASE_URL || "";
 const momoHeaders = (token?: string) => ({
@@ -55,7 +56,7 @@ export function momoProvider(): PaymentProvider {
     id: "momo",
     label: "MTN MoMo",
     currencies: currencies(),
-    phone: { countryCode: "250", pattern: "^7\\d{8}$", hint: "9-digit MTN number after +250, starting with 7" },
+    phone: { countryCode: "250", pattern: "^7\\d{8}$", hint: msg("9-digit MTN number after +250, starting with 7") },
     async start({ refId, amount, currency, phone, description }) {
       const { access_token } = await getToken();
       const response = await fetch(`${momoBase()}/collection/v1_0/requesttopay`, {

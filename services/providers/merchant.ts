@@ -1,4 +1,5 @@
 import { PaymentProvider, StatusResult } from "./types";
+import { msg } from "../i18n";
 
 const DEFAULT_STEPS = [
   "Send {amount} to the TikMoney merchant code {code}.",
@@ -20,11 +21,11 @@ function steps() {
 export function merchantProvider(): PaymentProvider {
   return {
     id: "merchant",
-    label: "TikMoney Merchant code",
+    label: msg("TikMoney Merchant code"),
     note: "for all telecoms",
     instructions: { steps: steps() },
     currencies: ["BIF"],
-    phone: { countryCode: "257", pattern: "^[67]\\d{7}$", hint: "8 digits starting with 6 or 7" },
+    phone: { countryCode: "257", pattern: "^[67]\\d{7}$", hint: msg("8 digits starting with 6 or 7") },
     start: async () => ({ outcome: "pending", raw: {} }),
     async status(payment): Promise<StatusResult> {
       if (payment.status === "FAILED" || payment.status === "EXPIRED") {

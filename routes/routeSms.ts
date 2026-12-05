@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { applyReport, rightToken } from "../services/smsReports";
+import { tr } from "../services/i18n";
 
 const router = Router();
 
@@ -9,8 +10,8 @@ const router = Router();
  */
 router.post("/reports/:token", async (req, res, next) => {
   try {
-    if (!rightToken(String(req.params.token))) return res.status(404).send({ errorMessage: "Not found" });
-    if (!(await applyReport(req.body))) return res.status(400).send({ errorMessage: "Not a delivery report" });
+    if (!rightToken(String(req.params.token))) return res.status(404).send({ errorMessage: tr("Not found") });
+    if (!(await applyReport(req.body))) return res.status(400).send({ errorMessage: tr("Not a delivery report") });
     res.send({ ok: true });
   } catch (err) {
     next(err);

@@ -3,6 +3,7 @@ import fs from "fs/promises";
 import path from "path";
 import sharp from "sharp";
 import { backendUrl } from "./tickets";
+import { msg } from "./i18n";
 
 export const MAX_POSTER_BYTES = 8 * 1024 * 1024;
 const MAX_PIXELS = 50_000_000;
@@ -21,7 +22,7 @@ export function uploadsDir() {
 /** A problem with the file itself, worded for the person who chose it. */
 export class PosterError extends Error {}
 
-const WRONG_TYPE = "Use a JPG, PNG or WebP picture";
+const WRONG_TYPE = msg("Use a JPG, PNG or WebP picture");
 
 /**
  * Checks that the bytes really are a picture, then stores an upright, reasonably sized JPEG of it
@@ -34,7 +35,7 @@ export async function savePoster(input: Buffer): Promise<string> {
   const info = await sharp(input, { limitInputPixels: false }).metadata().catch(() => null);
   if (!info || !ACCEPTED.includes(info.format || "")) throw new PosterError(WRONG_TYPE);
   if ((info.width || 0) * (info.height || 0) > MAX_PIXELS) {
-    throw new PosterError("That picture has too many pixels. Use one under 50 megapixels");
+    throw new PosterError(msg("That picture has too many pixels. Use one under 50 megapixels"));
   }
 
   const jpeg = await image
@@ -44,7 +45,7 @@ export async function savePoster(input: Buffer): Promise<string> {
     .jpeg({ quality: 82, mozjpeg: true })
     .toBuffer()
     .catch(() => {
-      throw new PosterError("That picture is damaged and cannot be read");
+      throw new PosterError(msg("That picture is damaged and cannot be read"));
     });
 
   const dir = path.join(uploadsDir(), "posters");

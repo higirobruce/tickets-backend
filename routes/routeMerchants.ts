@@ -4,6 +4,7 @@ import { merchantModel, pointOfSaleModel } from "../models/merchants";
 import { paymentModel, PaymentStatuses } from "../models/payments";
 import { userModel } from "../models/users";
 import { isObjectId } from "../services/slugs";
+import { msg, tr } from "../services/i18n";
 
 /** Merchant codes and points of sale, which admins keep. */
 const router = Router();
@@ -28,7 +29,8 @@ async function agentCounts(field: "merchants" | "pointOfSale") {
 type Kind = {
   path: string;
   model: any;
-  name: string;
+  /** The 404's sentence. */
+  missing: string;
   assigned: "merchants" | "pointOfSale";
   /** The record's fields as sent, or why they cannot be used. */
   read: (body: any) => { error: string } | { set: Record<string, string> };
@@ -41,34 +43,34 @@ const KINDS: Kind[] = [
   {
     path: "/merchants",
     model: merchantModel,
-    name: "Merchant",
+    missing: msg("Merchant not found"),
     assigned: "merchants",
     read: (body) => {
       const code = typeof body?.code === "string" ? body.code.replace(/\s+/g, "") : "";
-      if (!/^[A-Za-z0-9-]{3,30}$/.test(code)) return { error: "Enter the merchant code: 3 to 30 letters or digits" };
+      if (!/^[A-Za-z0-9-]{3,30}$/.test(code)) return { error: tr("Enter the merchant code: 3 to 30 letters or digits") };
       const name = line(body?.name);
-      return name ? { set: { code, name } } : { error: "Enter the merchant name" };
+      return name ? { set: { code, name } } : { error: tr("Enter the merchant name") };
     },
-    duplicate: "A merchant with this code already exists",
+    duplicate: msg("A merchant with this code already exists"),
     inUse: async (id) => {
       const waiting = await paymentModel.countDocuments({ "merchant._id": id, status: { $in: [PaymentStatuses.pending, PaymentStatuses.issuing] } });
-      return waiting ? `${waiting} payment(s) to this code are waiting. Confirm or reject them first` : null;
+      return waiting ? tr("{count} payment(s) to this code are waiting. Confirm or reject them first", { count: waiting }) : null;
     },
   },
   {
     path: "/points-of-sale",
     model: pointOfSaleModel,
-    name: "Point of sale",
+    missing: msg("Point of sale not found"),
     assigned: "pointOfSale",
     read: (body) => {
       const name = line(body?.name);
-      if (!name) return { error: "Enter the point of sale's name" };
+      if (!name) return { error: tr("Enter the point of sale's name") };
       const address = line(body?.address, 200);
-      return address ? { set: { name, address } } : { error: "Enter its address" };
+      return address ? { set: { name, address } } : { error: tr("Enter its address") };
     },
     inUse: async (id) => {
       const agents = await userModel.countDocuments({ role: "agent", pointOfSale: id });
-      return agents ? `${agents} agent(s) work there. Move them first` : null;
+      return agents ? tr("{count} agent(s) work there. Move them first", { count: agents }) : null;
     },
   },
 ];
@@ -78,7 +80,7 @@ for (const kind of KINDS) {
     const { __v, createdAt, updatedAt, ...rest } = doc.toObject();
     return { ...rest, agents };
   };
-  const missing = (res: Response) => res.status(404).send({ errorMessage: `${kind.name} not found` });
+  const missing = (res: Response) => res.status(404).send({ errorMessage: tr(kind.missing) });
 
   async function save(req: Request, res: Response, id?: string) {
     const input = kind.read(req.body);
@@ -88,7 +90,7 @@ for (const kind of KINDS) {
       if (!doc) return missing(res);
       res.status(id ? 200 : 201).send(view(doc, (await agentCounts(kind.assigned)).get(String(doc._id))));
     } catch (err: any) {
-      if (err?.code === 11000) return res.status(409).send({ errorMessage: kind.duplicate });
+      if (err?.code === 11000) return res.status(409).send({ errorMessage: kind.duplicate && tr(kind.duplicate) });
       throw err;
     }
   }

@@ -1,6 +1,7 @@
 import { userModel } from "../models/users";
 import { merchantModel, pointOfSaleModel } from "../models/merchants";
 import { accountPhone } from "./accounts";
+import { msg } from "./i18n";
 
 /**
  * Whether buyers may pay on the website. Off unless ONLINE_PAYMENTS says otherwise: tickets are then
@@ -8,7 +9,7 @@ import { accountPhone } from "./accounts";
  */
 export const onlinePayments = () => ["on", "true", "yes", "1"].includes(String(process.env.ONLINE_PAYMENTS || "").trim().toLowerCase());
 
-export const ONLINE_OFF = "Online payment is not available yet. Buy your ticket from one of our agents";
+export const ONLINE_OFF = msg("Online payment is not available yet. Buy your ticket from one of our agents");
 
 const byName = (a: string, b: string) => a.localeCompare(b);
 

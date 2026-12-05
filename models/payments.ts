@@ -38,6 +38,8 @@ export const paymentSchema = new mongoose.Schema(
     /** True while this payment holds capacity on its package. */
     reserved: { type: Boolean, default: false },
     buyer: { name: String, email: String },
+    /** The language the buyer chose on the website, for what they are sent. Unset on an agent's sale. */
+    language: String,
     /** When the stale sweep last asked the provider about this payment; throttles re-verification. */
     lastVerifiedAt: Date,
     /** Merchant code payments: the merchant paid, as it was then, so a later change does not rewrite history. */

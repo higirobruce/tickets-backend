@@ -1,5 +1,6 @@
 import { badgeModel } from "../models/badges";
 import { BADGE_ROLES, cleanName, cleanOrganisation } from "./badges";
+import { tr } from "./i18n";
 
 export const MAX_IMPORT_ROWS = 500;
 export const MAX_IMPORT_CHARS = 1_000_000;
@@ -17,11 +18,11 @@ const COLUMNS: Record<"name" | "role" | "organisation", string[]> = {
 /** Other ways to write a role, beside its key, label and code. */
 const ROLE_NAMES: Record<string, string[]> = {
   security: ["securite", "agentdesecurite", "securityguard"],
-  media: ["press", "presse", "journalist", "journaliste", "photographer", "photographe"],
+  media: ["medias", "press", "presse", "journalist", "journaliste", "photographer", "photographe"],
   protocol: ["protocole"],
   promoters: ["promoter", "promoteur", "promoteurs"],
   agents: ["agent", "salesagent", "agentdevente"],
-  gate: ["gatescanner", "gatescanners", "scanner", "scanners", "gatestaff", "controleur", "controle", "porte", "entree"],
+  gate: ["gatescanner", "gatescanners", "scanner", "scanners", "gatestaff", "controleur", "controleurs", "controle", "porte", "entree"],
 };
 
 /** The role a cell names, or null. */
@@ -89,17 +90,17 @@ const sameKey = (name: string, role: string, org: string) => `${fold(name)}|${ro
  * its organisation (In-house when empty), and what is wrong with it, if anything.
  */
 export async function planImport(eventId: any, csv: string): Promise<ImportPlan> {
-  if (csv.length > MAX_IMPORT_CHARS) return { rows: [], problem: "That file is too big. Split it into parts of up to 500 people" };
+  if (csv.length > MAX_IMPORT_CHARS) return { rows: [], problem: tr("That file is too big. Split it into parts of up to 500 people") };
   const { rows: cells, delimiter } = parseCsv(csv);
-  if (cells.length < 2) return { rows: [], delimiter, problem: "The file needs a first row with the column names, then one row for each person" };
+  if (cells.length < 2) return { rows: [], delimiter, problem: tr("The file needs a first row with the column names, then one row for each person") };
 
   const header = cells[0].map(fold);
   const at = (names: string[]) => header.findIndex((h) => names.includes(h));
   const col = { name: at(COLUMNS.name), role: at(COLUMNS.role), organisation: at(COLUMNS.organisation) };
   if (col.name < 0 || col.role < 0) {
-    return { rows: [], delimiter, problem: "The first row must name the columns: full name, role, and organisation (optional)" };
+    return { rows: [], delimiter, problem: tr("The first row must name the columns: full name, role, and organisation (optional)") };
   }
-  if (cells.length - 1 > MAX_IMPORT_ROWS) return { rows: [], delimiter, problem: `Import up to ${MAX_IMPORT_ROWS} people at a time` };
+  if (cells.length - 1 > MAX_IMPORT_ROWS) return { rows: [], delimiter, problem: tr("Import up to {max} people at a time", { max: MAX_IMPORT_ROWS }) };
 
   const existing = new Set(
     (await badgeModel.find({ event: eventId, status: "active" }).select("fullName role organisation")).map((b: any) => sameKey(b.fullName, b.role, b.organisation))
@@ -111,13 +112,13 @@ export async function planImport(eventId: any, csv: string): Promise<ImportPlan>
     const role = roleFrom(cell[col.role] ?? "");
     const organisation = cleanOrganisation(col.organisation >= 0 ? cell[col.organisation] : "");
     const row: ImportRow = { line, fullName, role: role?.key, roleLabel: role?.label, roleText: (cell[col.role] ?? "").trim(), organisation };
-    if (!fullName) row.error = "The name is empty";
-    else if ((cell[col.name] ?? "").trim().length > 80) row.error = "The name is longer than 80 characters";
-    else if (!role) row.error = `"${(cell[col.role] ?? "").trim()}" is not a role. Use ${BADGE_ROLES.map((r) => r.label).join(", ")}`;
+    if (!fullName) row.error = tr("The name is empty");
+    else if ((cell[col.name] ?? "").trim().length > 80) row.error = tr("The name is longer than 80 characters");
+    else if (!role) row.error = tr("\"{role}\" is not a role. Use {roles}", { role: row.roleText, roles: BADGE_ROLES.map((r) => tr(r.label)).join(", ") });
     else {
       const key = sameKey(fullName, role.key, organisation);
-      if (existing.has(key)) row.error = "This person already has a badge for this role";
-      else if (seen.has(key)) row.error = `Same as line ${seen.get(key)}`;
+      if (existing.has(key)) row.error = tr("This person already has a badge for this role");
+      else if (seen.has(key)) row.error = tr("Same as line {line}", { line: seen.get(key) });
       else seen.set(key, line);
     }
     return row;

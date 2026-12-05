@@ -36,6 +36,7 @@ import {
   signToken,
   ROLES,
 } from "../middleware/auth";
+import { failureText, msg, requestLanguage, tr } from "../services/i18n";
 
 let router = Router();
 
@@ -52,18 +53,19 @@ type AccountResult = { status: number; body: any };
 async function createAccount(body: any, role: string, organiser?: string, status: AccountStatus = "active", events: string[] = [], allEvents = false, desk?: { pointOfSale: string; merchants: string[] }): Promise<AccountResult> {
   const { lastName, firstName, email, password, phoneNumber, organisation } = body || {};
   if (!email || !password || !firstName) {
-    return { status: 400, body: { errorMessage: "firstName, email and password are required" } };
+    return { status: 400, body: { errorMessage: tr("firstName, email and password are required") } };
   }
   if (String(password).length < 6) {
-    return { status: 400, body: { errorMessage: "Password must be at least 6 characters" } };
+    return { status: 400, body: { errorMessage: tr("Password must be at least 6 characters") } };
   }
-  if (!validEmail(email)) return { status: 400, body: { errorMessage: "Enter a valid email address" } };
+  if (!validEmail(email)) return { status: 400, body: { errorMessage: tr("Enter a valid email address") } };
   try {
     const salt = generateSalt();
     const user = await saveUser({
       lastName,
       firstName,
       email: validEmail(email)!,
+      language: role === "organiser" ? requestLanguage() : undefined, // only someone signing up for themselves
       salt,
       password: hashPassword(password, salt),
       phoneNumber,
@@ -78,9 +80,9 @@ async function createAccount(body: any, role: string, organiser?: string, status
     return { status: 201, body: user };
   } catch (err: any) {
     if (err?.code === DUPLICATE_KEY) {
-      return { status: 409, body: { errorMessage: "An account with this email already exists" } };
+      return { status: 409, body: { errorMessage: tr("An account with this email already exists") } };
     }
-    return { status: 400, body: { errorMessage: `${err}` } };
+    return { status: 400, body: { errorMessage: failureText(err) } };
   }
 }
 
@@ -91,13 +93,13 @@ router.get("/", ensureUserAuthorized, requireRole("admin"), async (req, res) => 
 router.get("/me", ensureUserAuthorized, async (req, res) => {
   const user = await getUserById(req.user!._id);
   if (user) res.send(publicUser(user));
-  else res.status(404).send({ errorMessage: "User not found" });
+  else res.status(404).send({ errorMessage: tr("User not found") });
 });
 
-const CHOOSE_EVENTS = "Choose events from the list";
-const AGENT_PHONE = "Enter the agent's phone number";
+const CHOOSE_EVENTS = msg("Choose events from the list");
+const AGENT_PHONE = msg("Enter the agent's phone number");
 const isPhone = (value: any) => /^\d{1,4}$/.test(String(value?.countryCode ?? "")) && /^\d{6,12}$/.test(String(value?.phone ?? ""));
-const ALL_EVENTS = "All events must be on or off";
+const ALL_EVENTS = msg("All events must be on or off");
 /** "All events" as sent: absent means off. Null when it is something else. */
 const allEventsOf = (value: unknown) => (value === undefined ? false : typeof value === "boolean" ? value : null);
 
@@ -120,11 +122,11 @@ router.post("/staff", ensureUserAuthorized, requireRole("organiser", "admin"), a
   const role = isAdmin && req.body?.role === "agent" ? "agent" : "staff";
   const organiser = !isAdmin ? req.user!._id : role === "staff" && req.body?.organiser ? String(req.body.organiser) : undefined;
   const events = await assignableEvents(req.body?.events ?? [], organiser);
-  if (!events) return res.status(400).send({ errorMessage: CHOOSE_EVENTS });
+  if (!events) return res.status(400).send({ errorMessage: tr(CHOOSE_EVENTS) });
   const all = allEventsOf(req.body?.allEvents);
-  if (all === null) return res.status(400).send({ errorMessage: ALL_EVENTS });
+  if (all === null) return res.status(400).send({ errorMessage: tr(ALL_EVENTS) });
   // Buyers call agents, so each is added with a number.
-  if (role === "agent" && !isPhone(req.body?.phoneNumber)) return res.status(400).send({ errorMessage: AGENT_PHONE });
+  if (role === "agent" && !isPhone(req.body?.phoneNumber)) return res.status(400).send({ errorMessage: tr(AGENT_PHONE) });
   // An agent is created at a point of sale, with the merchant codes they handle.
   let desk: { pointOfSale: string; merchants: string[] } | undefined;
   if (role === "agent") {
@@ -146,15 +148,15 @@ async function teamMember(req: Request) {
 
 router.put("/staff/:id/events", ensureUserAuthorized, requireRole("organiser", "admin"), async (req, res) => {
   const member = await teamMember(req);
-  if (!member) return res.status(404).send({ errorMessage: "Staff account not found" });
+  if (!member) return res.status(404).send({ errorMessage: tr("Staff account not found") });
   const set: Record<string, unknown> = {};
   if (req.body?.events !== undefined || req.body?.allEvents === undefined) {
     const events = await assignableEvents(req.body?.events, member.organiser ? String(member.organiser) : undefined);
-    if (!events) return res.status(400).send({ errorMessage: CHOOSE_EVENTS });
+    if (!events) return res.status(400).send({ errorMessage: tr(CHOOSE_EVENTS) });
     set.events = events;
   }
   if (req.body?.allEvents !== undefined) {
-    if (typeof req.body.allEvents !== "boolean") return res.status(400).send({ errorMessage: ALL_EVENTS });
+    if (typeof req.body.allEvents !== "boolean") return res.status(400).send({ errorMessage: tr(ALL_EVENTS) });
     set.allEvents = req.body.allEvents;
   }
   await userModel.updateOne({ _id: member._id }, { $set: set });
@@ -165,9 +167,9 @@ router.put("/staff/:id/events", ensureUserAuthorized, requireRole("organiser", "
 /** Moves an agent to another point of sale, or changes their merchant codes or phone number. */
 router.put("/staff/:id/desk", ensureUserAuthorized, requireRole("admin"), async (req, res) => {
   const member = await teamMember(req);
-  if (!member || member.role !== "agent") return res.status(404).send({ errorMessage: "Agent not found" });
+  if (!member || member.role !== "agent") return res.status(404).send({ errorMessage: tr("Agent not found") });
   const { phoneNumber } = req.body || {};
-  if (phoneNumber !== undefined && !isPhone(phoneNumber)) return res.status(400).send({ errorMessage: AGENT_PHONE });
+  if (phoneNumber !== undefined && !isPhone(phoneNumber)) return res.status(400).send({ errorMessage: tr(AGENT_PHONE) });
   const assignment = await agentAssignment(req.body);
   if ("error" in assignment) return res.status(400).send({ errorMessage: assignment.error });
   const number = phoneNumber && { countryCode: String(phoneNumber.countryCode), phone: String(phoneNumber.phone) };
@@ -178,20 +180,20 @@ router.put("/staff/:id/desk", ensureUserAuthorized, requireRole("admin"), async 
 /** Corrects a team member's name or email. The email is also their username; the password is not touched. */
 router.put("/staff/:id/profile", ensureUserAuthorized, requireRole("organiser", "admin"), async (req, res) => {
   const member: any = await teamMember(req);
-  if (!member) return res.status(404).send({ errorMessage: "Staff account not found" });
+  if (!member) return res.status(404).send({ errorMessage: tr("Staff account not found") });
   const { firstName, lastName, email } = req.body || {};
-  const refuse = (errorMessage: string) => res.status(400).send({ errorMessage });
+  const refuse = (errorMessage: string) => res.status(400).send({ errorMessage: tr(errorMessage) });
 
   for (const [field, value] of [["firstName", firstName], ["lastName", lastName]] as const) {
     if (value === undefined) continue;
     const text = textOf(value);
-    if (text === null) return refuse("Names can be up to 100 characters");
-    if (!text && field === "firstName") return refuse("Enter the first name");
+    if (text === null) return refuse(msg("Names can be up to 100 characters"));
+    if (!text && field === "firstName") return refuse(msg("Enter the first name"));
     member[field] = text;
   }
   if (email !== undefined) {
     const next = validEmail(email);
-    if (!next) return refuse("Enter a valid email address");
+    if (!next) return refuse(msg("Enter a valid email address"));
     if (next !== member.email) {
       member.email = next;
       member.reset = undefined; // a reset link or code sent for the old address must not still work
@@ -200,7 +202,7 @@ router.put("/staff/:id/profile", ensureUserAuthorized, requireRole("organiser", 
   try {
     await member.save();
   } catch (err: any) {
-    if (err?.code === 11000) return res.status(409).send({ errorMessage: "An account with this email already exists" });
+    if (err?.code === 11000) return res.status(409).send({ errorMessage: tr("An account with this email already exists") });
     throw err;
   }
   res.send({ ...publicUser(member), status: statusOf(member) });
@@ -208,7 +210,7 @@ router.put("/staff/:id/profile", ensureUserAuthorized, requireRole("organiser", 
 
 router.delete("/staff/:id", ensureUserAuthorized, requireRole("organiser", "admin"), async (req, res) => {
   const member = await teamMember(req);
-  if (!member) return res.status(404).send({ errorMessage: "Staff account not found" });
+  if (!member) return res.status(404).send({ errorMessage: tr("Staff account not found") });
   await member.deleteOne();
   res.send({ removed: true });
 });
@@ -216,7 +218,7 @@ router.delete("/staff/:id", ensureUserAuthorized, requireRole("organiser", "admi
 router.get("/:id", ensureUserAuthorized, requireRole("admin"), async (req, res) => {
   const user = await getUserById(String(req.params.id));
   if (user) res.send(publicUser(user));
-  else res.status(404).send({ errorMessage: "User not found" });
+  else res.status(404).send({ errorMessage: tr("User not found") });
 });
 
 /**
@@ -233,7 +235,7 @@ router.post("/forgot", async (req, res) => {
     const code = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
     user.reset = { hash: sha(code), expires: new Date(Date.now() + CODE_TTL_MS) };
     await user.save();
-    sendMessage(phone, `Your TikEventz code is ${code}. It expires in 15 minutes.`, "TIKEVENTZ");
+    sendMessage(phone, tr("Your TikEventz code is {code}. It expires in 15 minutes.", { code }), "TIKEVENTZ");
     return res.send({ ok: true, via: "sms" });
   }
   if (emailConfigured()) {
@@ -250,17 +252,17 @@ router.post("/forgot", async (req, res) => {
 router.post("/reset", async (req, res) => {
   const { token, email, code, password } = req.body || {};
   if (!password || String(password).length < 6) {
-    return res.status(400).send({ errorMessage: "Password must be at least 6 characters" });
+    return res.status(400).send({ errorMessage: tr("Password must be at least 6 characters") });
   }
   const secret = token || code;
-  if (!secret) return res.status(400).send({ errorMessage: "Reset token or code is required" });
+  if (!secret) return res.status(400).send({ errorMessage: tr("Reset token or code is required") });
   const filter: any = { "reset.hash": sha(String(secret)), "reset.expires": { $gt: new Date() } };
   if (!token) filter.email = String(email || "").trim().toLowerCase();
   const user = await userModel.findOne(filter);
-  if (!user) return res.status(400).send({ errorMessage: "This reset link or code is invalid or has expired" });
+  if (!user) return res.status(400).send({ errorMessage: tr("This reset link or code is invalid or has expired") });
   await applyNewPassword(user, String(password));
   const blocked = await blockedReason(user);
-  if (blocked) return res.send({ loggedIn: false, message: `Your password has been changed. ${BLOCKED_MESSAGES[blocked]}` });
+  if (blocked) return res.send({ loggedIn: false, message: tr("Your password has been changed. {why}", { why: tr(BLOCKED_MESSAGES[blocked]) }) });
   res.send({ token: signToken(user), user: publicUser(user) });
 });
 
@@ -268,11 +270,11 @@ router.post("/reset", async (req, res) => {
 router.post("/password", ensureUserAuthorized, async (req, res) => {
   const { current, password } = req.body || {};
   if (!password || String(password).length < 6) {
-    return res.status(400).send({ errorMessage: "New password must be at least 6 characters" });
+    return res.status(400).send({ errorMessage: tr("New password must be at least 6 characters") });
   }
   const user = await userModel.findById(req.user!._id);
   if (!user || !validPassword(String(current || ""), user.password, user.salt)) {
-    return res.status(401).send({ errorMessage: "Current password is wrong" });
+    return res.status(401).send({ errorMessage: tr("Current password is wrong"), wrongPassword: true });
   }
   await applyNewPassword(user, String(password));
   res.send({ ok: true });
@@ -282,11 +284,13 @@ router.post("/login", async (req, res) => {
   const { username, password } = req.body || {};
   const user = await getUser(String(username || "").trim().toLowerCase(), password);
   if (!user) {
-    return res.status(401).send({ errorMessage: "Invalid username or password" });
+    return res.status(401).send({ errorMessage: tr("Invalid username or password") });
   }
   // Said only to someone who knows the password, so it tells strangers nothing.
   const blocked = await blockedReason(user);
-  if (blocked) return res.status(403).send({ errorMessage: BLOCKED_MESSAGES[blocked] });
+  if (blocked) return res.status(403).send({ errorMessage: tr(BLOCKED_MESSAGES[blocked]) });
+  const language = requestLanguage();
+  if (language) await userModel.updateOne({ _id: user._id }, { $set: { language } });
   res.send({ token: signToken(user), user: publicUser(user) });
 });
 
@@ -297,9 +301,9 @@ router.post("/register", async (req, res) => {
   // Tell the organiser it arrived, and the admins that someone waits. Neither can fail the signup.
   const account: any = result.body;
   const phone = accountPhone(account);
-  void emailSignupReceived(account.email, account.organisation || "", phone);
+  void emailSignupReceived(account.email, account.organisation || "", phone, account.language);
   void emailAdminsNewSignup({ organisation: account.organisation, firstName: account.firstName, lastName: account.lastName, email: account.email, phone });
-  res.status(201).send({ loggedIn: false, message: BLOCKED_MESSAGES.pending });
+  res.status(201).send({ loggedIn: false, message: tr(BLOCKED_MESSAGES.pending) });
 });
 
 router.post("/", allowFirstUserOrAdmin, async (req, res) => {

@@ -2,6 +2,7 @@ import { merchantModel, pointOfSaleModel } from "../models/merchants";
 import { paymentModel } from "../models/payments";
 import { userModel } from "../models/users";
 import { isObjectId } from "./slugs";
+import { tr } from "./i18n";
 
 /** What a buyer or an agent sees of a merchant. */
 export const merchantView = (m: any) => ({ _id: m._id, code: m.code, name: m.name });
@@ -28,11 +29,11 @@ export async function paidMerchant(id: unknown) {
 export async function agentAssignment(body: any): Promise<{ error: string } | { pointOfSale: string; merchants: string[] }> {
   const pointOfSale = String(body?.pointOfSale ?? "");
   if (!isObjectId(pointOfSale) || !(await pointOfSaleModel.exists({ _id: pointOfSale }))) {
-    return { error: "Choose the agent's point of sale" };
+    return { error: tr("Choose the agent's point of sale") };
   }
   const merchants = Array.isArray(body?.merchants) ? [...new Set<string>(body.merchants.map(String))] : [];
   if (!merchants.length || !merchants.every(isObjectId) || (await merchantModel.countDocuments({ _id: { $in: merchants } })) !== merchants.length) {
-    return { error: "Choose at least one merchant code" };
+    return { error: tr("Choose at least one merchant code") };
   }
   return { pointOfSale, merchants };
 }

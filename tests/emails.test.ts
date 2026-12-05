@@ -165,6 +165,8 @@ describe("the ticket email after a purchase", () => {
 describe("the outbox", () => {
   const first = async () => (await emailModel.findOne().sort({ createdAt: -1 }))!;
   const queued = (to = "jean@example.com") => queueEmail({ kind: "test", to, subject: "Hello", text: "Hi", html: "<p>Hi</p>" });
+  /** One put straight in the outbox: queueing starts a run of its own, which could take it first. */
+  const stored = () => emailModel.create({ kind: "test", to: "jean@example.com", subject: "Hello", text: "Hi", html: "<p>Hi</p>" });
 
   it("returns at once, and sends in the background", async () => {
     mail.failWith(() => { throw new Error("should not run before the outbox does"); });
@@ -228,14 +230,14 @@ describe("the outbox", () => {
   });
 
   it("picks up an email a crashed run left half-sent", async () => {
-    const doc = await queued();
+    const doc = await stored();
     await emailModel.updateOne({ _id: doc._id }, { $set: { status: "sending", lockedAt: new Date(Date.now() - 10 * 60_000), attempts: 1 } });
     await drainOutbox();
     expect(await first()).toMatchObject({ status: "sent", attempts: 2 });
   });
 
   it("leaves one that another run is sending", async () => {
-    const doc = await queued();
+    const doc = await stored();
     await emailModel.updateOne({ _id: doc._id }, { $set: { status: "sending", lockedAt: new Date() } });
     await mail.flush();
     expect(mail.sent).toHaveLength(0);

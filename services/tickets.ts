@@ -77,6 +77,8 @@ export interface IssueOptions {
   /** Provider-neutral payment details, stored on every ticket. */
   payment?: { provider: string; ref?: string; amount?: number; currency?: string; phone?: string };
   buyer?: { name?: string | null; email?: string | null } | null;
+  /** The language the buyer chose on the website; without it, their phone's country decides. */
+  language?: string | null;
   complimentary?: boolean;
   note?: string;
 }
@@ -118,7 +120,7 @@ export async function issueTickets(options: IssueOptions) {
   }
   // One email per ticket too. They go through the outbox, so this never waits for a mail server.
   const email = validEmail(options.buyer?.email);
-  if (email) await emailTickets(email, saved, eventDoc, { name: options.buyer?.name, phone });
+  if (email) await emailTickets(email, saved, eventDoc, { name: options.buyer?.name, phone, language: options.language });
 
   return saved;
 }

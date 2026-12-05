@@ -4,6 +4,7 @@ import mongoose from "mongoose";
 import { databaseId, publicId } from "../services/publicIds";
 import { userModel } from "../models/users";
 import { BLOCKED_MESSAGES, blockedReason } from "../services/accounts";
+import { tr } from "../services/i18n";
 
 export type Role = "admin" | "organiser" | "staff" | "agent";
 export const ROLES: Role[] = ["admin", "organiser", "staff", "agent"];
@@ -99,7 +100,7 @@ export async function ensureUserAuthorized(
   const header = req.headers.authorization || "";
   const [scheme, token] = header.split(" ");
   if (scheme !== "Bearer" || !token) {
-    return res.status(401).send({ errorMessage: "Unauthorized" });
+    return res.status(401).send({ errorMessage: tr("Unauthorized") });
   }
   let payload: jwt.JwtPayload;
   try {
@@ -107,16 +108,16 @@ export async function ensureUserAuthorized(
   } catch (err) {
     return res
       .status(401)
-      .send({ errorMessage: "Please send a valid access token in the header" });
+      .send({ errorMessage: tr("Please send a valid access token in the header") });
   }
   // Logins made before stand-ins carry the id itself; they work until they expire.
   const id = databaseId(payload.sub) ?? String(payload.sub);
   const account: any = mongoose.isValidObjectId(id)
     ? await userModel.findById(id).select("role status organiser events allEvents merchants email firstName lastName").lean()
     : null;
-  if (!account) return res.status(401).send({ errorMessage: "Please log in again" });
+  if (!account) return res.status(401).send({ errorMessage: tr("Please log in again") });
   const blocked = await blockedReason(account);
-  if (blocked) return res.status(401).send({ errorMessage: BLOCKED_MESSAGES[blocked], accountBlocked: true });
+  if (blocked) return res.status(401).send({ errorMessage: tr(BLOCKED_MESSAGES[blocked]), accountBlocked: true });
   req.user = {
     _id: id,
     role: roleOf(account),
@@ -135,6 +136,6 @@ export async function ensureUserAuthorized(
 export function requireRole(...roles: Role[]) {
   return (req: Request, res: Response, next: NextFunction) => {
     if (req.user && roles.includes(req.user.role)) return next();
-    res.status(403).send({ errorMessage: "You do not have access to this" });
+    res.status(403).send({ errorMessage: tr("You do not have access to this") });
   };
 }

@@ -6,6 +6,7 @@ import { badgeModel } from "../models/badges";
 import { eventModel } from "../models/events";
 import { endOf } from "./eventTiming";
 import { PosterError, uploadsDir } from "./uploads";
+import { msg } from "./i18n";
 
 export const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
 const MAX_PIXELS = 50_000_000;
@@ -30,8 +31,8 @@ const folder = () => path.join(privateDir(), "badge-photos");
  */
 export async function saveBadgePhoto(input: Buffer): Promise<string> {
   const info = await sharp(input, { limitInputPixels: false }).metadata().catch(() => null);
-  if (!info || !ACCEPTED.includes(info.format || "")) throw new PosterError("Use a JPG, PNG or WebP picture");
-  if ((info.width || 0) * (info.height || 0) > MAX_PIXELS) throw new PosterError("That picture has too many pixels. Use one under 50 megapixels");
+  if (!info || !ACCEPTED.includes(info.format || "")) throw new PosterError(msg("Use a JPG, PNG or WebP picture"));
+  if ((info.width || 0) * (info.height || 0) > MAX_PIXELS) throw new PosterError(msg("That picture has too many pixels. Use one under 50 megapixels"));
   const jpeg = await sharp(input, { limitInputPixels: MAX_PIXELS, failOn: "error" })
     .rotate()
     .resize(SIZE, SIZE, { fit: "cover", position: sharp.strategy.attention })
@@ -39,7 +40,7 @@ export async function saveBadgePhoto(input: Buffer): Promise<string> {
     .jpeg({ quality: 82, mozjpeg: true })
     .toBuffer()
     .catch(() => {
-      throw new PosterError("That picture is damaged and cannot be read");
+      throw new PosterError(msg("That picture is damaged and cannot be read"));
     });
   const name = `${crypto.randomUUID()}.jpg`;
   await fs.mkdir(folder(), { recursive: true });

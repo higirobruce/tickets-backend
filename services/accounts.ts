@@ -5,6 +5,7 @@ import { languageFor } from "./sms/routes";
 import { accountActiveText } from "./sms/templates";
 import { emailAccountActive } from "./email";
 import { toInternational, webUrl } from "./tickets";
+import { msg } from "./i18n";
 
 /**
  * An account is "pending" from sign-up until an admin activates it, then "active" or "deactivated".
@@ -19,9 +20,9 @@ export const statusOf = (account: { status?: string | null }): AccountStatus =>
 export type Blocked = "pending" | "deactivated" | "organiser";
 
 export const BLOCKED_MESSAGES: Record<Blocked, string> = {
-  pending: "Your account is awaiting approval. You can log in once it is activated.",
-  deactivated: "Your account has been deactivated. Contact TikEventz to have it activated again.",
-  organiser: "The organiser you scan for is not active. Contact them or TikEventz.",
+  pending: msg("Your account is awaiting approval. You can log in once it is activated."),
+  deactivated: msg("Your account has been deactivated. Contact TikEventz to have it activated again."),
+  organiser: msg("The organiser you scan for is not active. Contact them or TikEventz."),
 };
 
 export async function blockedReason(account: { status?: string | null; role?: string | null; organiser?: unknown }): Promise<Blocked | null> {
@@ -52,12 +53,15 @@ export function accountPhone(account: any) {
   return p?.phone ? toInternational(`${p.countryCode || "257"}${p.phone}`) : undefined;
 }
 
-/** Tells someone they can now log in, by whatever delivery this server has set up. Never fails the activation. */
+/**
+ * Tells someone they can now log in, by whatever delivery this server has set up, in the language they last
+ * used on the website. Never fails the activation.
+ */
 export function notifyActivated(account: any) {
   const link = `${webUrl()}/admin`;
   const phone = accountPhone(account);
-  if (phone) sendMessage(phone, accountActiveText(languageFor(phone), link), "TIKEVENTZ");
-  void emailAccountActive(account.email, link, phone);
+  if (phone) sendMessage(phone, accountActiveText(account.language || languageFor(phone), link), "TIKEVENTZ");
+  void emailAccountActive(account.email, link, phone, account.language);
 }
 
 /** A name as typed: trimmed, or null when it is not text or too long to be a name. */

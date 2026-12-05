@@ -3,7 +3,8 @@ import { paymentModel, PaymentStatuses } from "../models/payments";
 import { isObjectId } from "./slugs";
 import { contains, digitsOf, pageOf, searchText } from "./paging";
 import { formatStamp } from "./format";
-import { csvText } from "./csv";
+import { csvFile } from "./csv";
+import { msg, tr } from "./i18n";
 
 /** The most rows one export holds, newest first. */
 export const EXPORT_LIMIT = 10000;
@@ -84,9 +85,10 @@ export async function ledgerPage(query: Record<string, unknown>) {
 export async function ledgerCsv(query: Record<string, unknown>) {
   const base = ledgerFilter(query);
   const payments = base ? await find(withStatus(base, query.status)).select("buyer").limit(EXPORT_LIMIT) : [];
-  const rows: any[][] = [["reference", "transaction_id", "event", "package", "provider", "status", "amount", "currency", "phone", "buyer", "quantity", "created_at", "issue_error", "merchant_code", "merchant_name"]];
+  const headings = [msg("reference"), msg("transaction_id"), msg("event"), msg("package"), msg("provider"), msg("status"), msg("amount"), msg("currency"), msg("phone"), msg("buyer"), msg("quantity"), msg("created_at"), msg("issue_error"), msg("merchant_code"), msg("merchant_name")];
+  const rows: any[][] = [headings.map((heading) => tr(heading))];
   for (const p of payments as any[]) {
-    rows.push([p.refId, p.transactionId, p.event?.title, p.ticketPackage?.title, p.provider, p.status, p.amount, p.currency, p.phone, p.buyer?.name, p.quantity, p.createdAt ? formatStamp(p.createdAt) : "", p.issueError, p.merchant?.code, p.merchant?.name]);
+    rows.push([p.refId, p.transactionId, p.event?.title, p.ticketPackage?.title, p.provider, tr(p.status ?? ""), p.amount, p.currency, p.phone, p.buyer?.name, p.quantity, p.createdAt ? formatStamp(p.createdAt) : "", p.issueError, p.merchant?.code, p.merchant?.name]);
   }
-  return csvText(rows);
+  return csvFile(rows);
 }

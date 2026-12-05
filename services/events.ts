@@ -1,4 +1,5 @@
 import { endOf } from "./eventTiming";
+import { tr } from "./i18n";
 
 /** Shapes an event for public responses: its end time, `remaining` per package and a derived `soldOut`. */
 export function publicEvent(doc: any) {
@@ -28,6 +29,6 @@ export function mergePackages(existing: any[], incoming: any[]): { packages?: an
     return { ...pkg, capacity, sold };
   });
   const bad = packages.find((p) => typeof p.capacity === "number" && p.capacity < p.sold);
-  if (bad) return { error: `"${bad.title}" already has ${bad.sold} tickets sold; capacity cannot be below that` };
+  if (bad) return { error: tr("\"{title}\" already has {sold} tickets sold; capacity cannot be below that", { title: bad.title, sold: bad.sold }) };
   return { packages };
 }

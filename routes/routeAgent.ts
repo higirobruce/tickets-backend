@@ -14,13 +14,14 @@ import { EMAIL_NEEDED, validEmail } from "../services/email";
 import { merchantList, merchantView } from "../services/merchantProfiles";
 import { contains, digitsOf, pageOf, searchText } from "../services/paging";
 import { fail } from "./routePayments";
+import { msg, tr, trNumber } from "../services/i18n";
 
 /** Merchant code payments, for agents (their merchant codes, on their assigned events) and admins (everything). */
 const router = Router();
 router.use(ensureUserAuthorized, requireRole("agent", "admin"));
 
-const NOT_YOURS = "You are not assigned to this event";
-const NOT_YOUR_CODE = "This merchant code is not one of yours";
+const NOT_YOURS = msg("You are not assigned to this event");
+const NOT_YOUR_CODE = msg("This merchant code is not one of yours");
 
 async function mayHandle(user: AuthUser, eventId: unknown) {
   if (seesEveryEvent(user)) return true;
@@ -136,9 +137,9 @@ router.get("/payments", async (req, res) => {
 /** Lets the caller act on the payment in :refId when it is for one of their events and to one of their codes. */
 async function guard(req: Request, res: Response, next: NextFunction) {
   const payment = await paymentModel.findOne({ refId: String(req.params.refId), provider: "merchant" }).select("event merchant");
-  if (!payment) return res.status(404).send({ errorMessage: "Unknown payment reference" });
-  if (!(await mayHandle(req.user!, payment.event))) return res.status(403).send({ errorMessage: NOT_YOURS });
-  if (!mayTake(req.user!, (payment as any).merchant?._id)) return res.status(403).send({ errorMessage: NOT_YOUR_CODE });
+  if (!payment) return res.status(404).send({ errorMessage: tr("Unknown payment reference") });
+  if (!(await mayHandle(req.user!, payment.event))) return res.status(403).send({ errorMessage: tr(NOT_YOURS) });
+  if (!mayTake(req.user!, (payment as any).merchant?._id)) return res.status(403).send({ errorMessage: tr(NOT_YOUR_CODE) });
   next();
 }
 
@@ -166,19 +167,19 @@ router.post("/register", async (req, res, next) => {
   const { eventId, packageId, quantity, phone, transactionId, amount, buyer, merchantId } = req.body || {};
   try {
     if (!mongoose.Types.ObjectId.isValid(String(eventId)) || !(await mayHandle(req.user!, eventId))) {
-      return res.status(403).send({ errorMessage: NOT_YOURS });
+      return res.status(403).send({ errorMessage: tr(NOT_YOURS) });
     }
-    if (!merchantId || !mongoose.Types.ObjectId.isValid(String(merchantId))) return res.status(400).send({ errorMessage: "Choose the merchant code that was paid" });
-    if (!mayTake(req.user!, merchantId)) return res.status(403).send({ errorMessage: NOT_YOUR_CODE });
+    if (!merchantId || !mongoose.Types.ObjectId.isValid(String(merchantId))) return res.status(400).send({ errorMessage: tr("Choose the merchant code that was paid") });
+    if (!mayTake(req.user!, merchantId)) return res.status(403).send({ errorMessage: tr(NOT_YOUR_CODE) });
     const event = await eventModel.findById(String(eventId));
     const pkg: any = event?.packages?.find((p: any) => String(p._id) === String(packageId));
-    if (!pkg) return res.status(400).send({ errorMessage: "Choose a ticket package" });
+    if (!pkg) return res.status(400).send({ errorMessage: tr("Choose a ticket package") });
     const due = pkg.price * normaliseQuantity(quantity);
     if (Number(amount) !== due) {
-      return res.status(400).send({ errorMessage: `The amount received must be exactly ${due.toLocaleString("en-US")} ${pkg.currency}` });
+      return res.status(400).send({ errorMessage: tr("The amount received must be exactly {amount}", { amount: `${trNumber(due)} ${pkg.currency}` }) });
     }
-    if (!normaliseTransactionId(transactionId)) return res.status(400).send({ errorMessage: "Enter the transaction ID from the payment" });
-    if (!validEmail(buyer?.email)) return res.status(400).send({ errorMessage: EMAIL_NEEDED });
+    if (!normaliseTransactionId(transactionId)) return res.status(400).send({ errorMessage: tr("Enter the transaction ID from the payment") });
+    if (!validEmail(buyer?.email)) return res.status(400).send({ errorMessage: tr(EMAIL_NEEDED) });
 
     const started = await startPayment({ provider: "merchant", eventId, packageId, quantity, phone, buyer, transactionId, merchantId, direct: true });
     if (started.code !== 202) return res.status(started.code).send(started.body);
