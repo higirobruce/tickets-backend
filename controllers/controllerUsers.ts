@@ -1,7 +1,8 @@
 import { userModel } from "../models/users";
 import { validPassword } from "../services/users";
 
-const WITHOUT_CREDENTIALS = "-password -salt";
+/** Never read out: a reset code is short enough to be worked out from its hash. */
+const WITHOUT_CREDENTIALS = "-password -salt -reset -otp";
 
 export async function getAllUsers() {
   return userModel.find({}).select(WITHOUT_CREDENTIALS);

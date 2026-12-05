@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 import { ticketModel } from "../models/tickets";
 import { Statuses } from "../models/events";
 import { findTicket, getAllTickets } from "../controllers/controllerTickets";
-import { ensureUserAuthorized, requireRole, AuthUser } from "../middleware/auth";
+import { allow, ensureUserAuthorized, requireRole, AuthUser } from "../middleware/auth";
 import { gateTicketMisses, publicTicketMisses } from "../middleware/ticketLimits";
 import { webUrl } from "../services/tickets";
 import { seesEveryEvent, ticketScope } from "../services/access";
@@ -45,11 +45,13 @@ async function publicTicket(ticket: any) {
 const NOT_ASSIGNED = msg("You are not assigned to this event");
 
 /** Selling agents have no business with the gate or with ticket lists. */
-const gateRoles = requireRole("admin", "organiser", "staff");
+const gateRoles = allow(["scan"], "organiser", "staff");
+/** Whole ticket lists and money by package: no screen of a platform user asks for them. */
+const listRoles = requireRole("admin", "organiser", "staff");
 
 /** Admins handle every ticket; organisers their own events'; gate staff the events assigned to them. */
 async function mayHandle(user: AuthUser, ticket: any) {
-  if (seesEveryEvent(user)) return true;
+  if (seesEveryEvent(user, "scan")) return true;
   return Boolean(await ticketScope(user, ticket.event ? String(ticket.event) : "none"));
 }
 
@@ -65,7 +67,7 @@ function sendError(res: Response, err: unknown, status = 500) {
   res.status(status).send({ errorMessage: failureText(err) });
 }
 
-router.get("/", ensureUserAuthorized, gateRoles, async (req, res) => {
+router.get("/", ensureUserAuthorized, listRoles, async (req, res) => {
   try {
     const event = typeof req.query.event === "string" ? req.query.event : undefined;
     const scope = await ticketScope(req.user!, event);
@@ -119,7 +121,7 @@ const scan = (admit: boolean) => async (req: Request, res: Response) => {
   if (!ticketQuery(key)) return res.status(400).send({ errorMessage: tr("That code is not a ticket"), refusal: "unknown" });
   const chosen = typeof req.query.event === "string" ? req.query.event : undefined;
   // The gate's event must be one the caller works on, whatever ticket is scanned.
-  if (chosen && !(await ticketScope(req.user!, chosen))) return res.status(403).send({ errorMessage: tr(NOT_ASSIGNED), refusal: "not-assigned" });
+  if (chosen && !(await ticketScope(req.user!, chosen, "scan"))) return res.status(403).send({ errorMessage: tr(NOT_ASSIGNED), refusal: "not-assigned" });
   const existing = await findTicket(key);
   if (!existing) return res.status(404).send({ errorMessage: tr("Ticket not found"), refusal: "unknown" });
   const mine = await mayHandle(req.user!, existing);
@@ -158,13 +160,13 @@ router.post("/scan/:code", ensureUserAuthorized, gateRoles, gateTicketMisses, sc
 /** How many of an event's tickets have been admitted, for the gate's counter. */
 router.get("/count", ensureUserAuthorized, gateRoles, async (req, res) => {
   const event = typeof req.query.event === "string" ? req.query.event : undefined;
-  const scope = event ? await ticketScope(req.user!, event) : null;
+  const scope = event ? await ticketScope(req.user!, event, "scan") : null;
   if (!scope) return res.status(403).send({ errorMessage: tr(NOT_ASSIGNED) });
   const [total, admitted] = await Promise.all([ticketModel.countDocuments(scope), ticketModel.countDocuments({ ...scope, status: Statuses.consumed })]);
   res.send({ admitted, total });
 });
 
-router.get("/summary", ensureUserAuthorized, gateRoles, async (req, res) => {
+router.get("/summary", ensureUserAuthorized, listRoles, async (req, res) => {
   try {
     const event = typeof req.query.event === "string" ? req.query.event : undefined;
     const from = typeof req.query.from === "string" ? new Date(req.query.from) : undefined;

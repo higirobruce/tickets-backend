@@ -34,9 +34,16 @@ export const userSchema = new mongoose.Schema(
     status: String,
     /** Who changed the status, and when. */
     statusHistory: [{ _id: false, status: String, by: { type: mongoose.Types.ObjectId, ref: "users" }, at: Date }],
-    // admin: platform operator. organiser: event owner. staff: gate. agent: confirms merchant payments.
+    // admin: platform operator, with everything. platform: the operator's people, with the rights below.
+    // organiser: event owner. staff: gate. agent: confirms merchant payments.
     // Accounts created before roles existed have none and are treated as admin.
-    role: { type: String, enum: ["admin", "organiser", "staff", "agent"] },
+    role: { type: String, enum: ["admin", "platform", "organiser", "staff", "agent"] },
+    /** Platform users only (services/rights). */
+    rights: { type: [String], default: undefined },
+    /** Who gave which rights, and when. */
+    accessHistory: { type: [{ _id: false, rights: [String], by: { type: mongoose.Types.ObjectId, ref: "users" }, at: Date }], default: undefined },
+    /** Invited by email and has not chosen a password yet. */
+    invitePending: { type: Boolean, default: undefined },
     /** The events gate staff and agents are assigned to; they work on no others. */
     events: { type: [{ type: mongoose.Types.ObjectId, ref: "events" }], default: undefined },
     /** Gate staff and agents only: every event, new ones included. An organiser's staff get that organiser's events. */

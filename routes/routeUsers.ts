@@ -15,7 +15,7 @@ import { emailAdminsNewSignup, emailConfigured, emailPasswordReset, emailSignupR
 import sendMessage from "../services/sms";
 import { webUrl } from "../services/tickets";
 import { AccountStatus, BLOCKED_MESSAGES, accountPhone, blockedReason, statusOf, textOf } from "../services/accounts";
-import { TEAM_ROLES, assignableEvents } from "../services/team";
+import { TEAM_ROLES, assignableEvents, mayManage } from "../services/team";
 import { agentAssignment } from "../services/merchantProfiles";
 
 const RESET_TTL_MS = 60 * 60 * 1000;
@@ -27,9 +27,11 @@ async function applyNewPassword(user: any, password: string) {
   user.salt = salt;
   user.password = hashPassword(password, salt);
   user.reset = undefined;
+  user.invitePending = undefined;
   await user.save();
 }
 import {
+  allow,
   ensureUserAuthorized,
   publicUser,
   requireRole,
@@ -103,10 +105,20 @@ const ALL_EVENTS = msg("All events must be on or off");
 /** "All events" as sent: absent means off. Null when it is something else. */
 const allEventsOf = (value: unknown) => (value === undefined ? false : typeof value === "boolean" ? value : null);
 
-/** The team: an organiser's own gate staff; for an admin every gate account and agent. */
-router.get("/staff", ensureUserAuthorized, requireRole("organiser", "admin"), async (req, res) => {
+const NEEDS_DESK = msg("To manage agents you also need the right to confirm merchant payments");
+const NEEDS_SCAN = msg("To manage gate staff you also need the right to scan tickets");
+
+/** Answers 403 and returns false when the caller may not manage this kind of account. */
+function mayManageKind(req: Request, res: Response, kind: string) {
+  if (mayManage(req.user!, kind)) return true;
+  res.status(403).send({ errorMessage: tr(kind === "agent" ? NEEDS_DESK : NEEDS_SCAN) });
+  return false;
+}
+
+/** The team: an organiser's own gate staff; for the platform every gate account and agent. */
+router.get("/staff", ensureUserAuthorized, allow(["team.view"], "organiser"), async (req, res) => {
   const filter: Record<string, unknown> =
-    req.user!.role === "admin" ? { role: { $in: TEAM_ROLES } } : { role: "staff", organiser: req.user!._id };
+    req.user!.role !== "organiser" ? { role: { $in: TEAM_ROLES } } : { role: "staff", organiser: req.user!._id };
   const members = await userModel.find(filter).select("-password -salt -reset -statusHistory").sort({ createdAt: 1 });
   const organisers = await userModel.find({ _id: { $in: members.map((m) => m.organiser).filter(Boolean) } }).select("organisation firstName");
   const names = new Map(organisers.map((o) => [String(o._id), o.organisation || o.firstName]));
@@ -117,10 +129,11 @@ router.get("/staff", ensureUserAuthorized, requireRole("organiser", "admin"), as
  * Adds a gate account (organiser or admin) or an agent (admin only), assigned to the events given.
  * An organiser's staff can be assigned to that organiser's events only.
  */
-router.post("/staff", ensureUserAuthorized, requireRole("organiser", "admin"), async (req, res) => {
-  const isAdmin = req.user!.role === "admin";
-  const role = isAdmin && req.body?.role === "agent" ? "agent" : "staff";
-  const organiser = !isAdmin ? req.user!._id : role === "staff" && req.body?.organiser ? String(req.body.organiser) : undefined;
+router.post("/staff", ensureUserAuthorized, allow(["team.manage"], "organiser"), async (req, res) => {
+  const platform = req.user!.role !== "organiser";
+  const role = platform && req.body?.role === "agent" ? "agent" : "staff";
+  if (!mayManageKind(req, res, role)) return;
+  const organiser = !platform ? req.user!._id : role === "staff" && req.body?.organiser ? String(req.body.organiser) : undefined;
   const events = await assignableEvents(req.body?.events ?? [], organiser);
   if (!events) return res.status(400).send({ errorMessage: tr(CHOOSE_EVENTS) });
   const all = allEventsOf(req.body?.allEvents);
@@ -138,17 +151,18 @@ router.post("/staff", ensureUserAuthorized, requireRole("organiser", "admin"), a
   res.status(result.status).send(result.status === 201 ? publicUser(result.body) : result.body);
 });
 
-/** The gate account or agent in :id that the caller may manage. */
+/** The gate account or agent in :id among those the caller sees. */
 async function teamMember(req: Request) {
   const id = String(req.params.id);
   if (!mongoose.Types.ObjectId.isValid(id)) return null;
-  const filter: any = req.user!.role === "admin" ? { _id: id, role: { $in: TEAM_ROLES } } : { _id: id, role: "staff", organiser: req.user!._id };
+  const filter: any = req.user!.role !== "organiser" ? { _id: id, role: { $in: TEAM_ROLES } } : { _id: id, role: "staff", organiser: req.user!._id };
   return userModel.findOne(filter);
 }
 
-router.put("/staff/:id/events", ensureUserAuthorized, requireRole("organiser", "admin"), async (req, res) => {
+router.put("/staff/:id/events", ensureUserAuthorized, allow(["team.manage"], "organiser"), async (req, res) => {
   const member = await teamMember(req);
   if (!member) return res.status(404).send({ errorMessage: tr("Staff account not found") });
+  if (!mayManageKind(req, res, member.role!)) return;
   const set: Record<string, unknown> = {};
   if (req.body?.events !== undefined || req.body?.allEvents === undefined) {
     const events = await assignableEvents(req.body?.events, member.organiser ? String(member.organiser) : undefined);
@@ -165,9 +179,10 @@ router.put("/staff/:id/events", ensureUserAuthorized, requireRole("organiser", "
 });
 
 /** Moves an agent to another point of sale, or changes their merchant codes or phone number. */
-router.put("/staff/:id/desk", ensureUserAuthorized, requireRole("admin"), async (req, res) => {
+router.put("/staff/:id/desk", ensureUserAuthorized, allow(["team.manage"]), async (req, res) => {
   const member = await teamMember(req);
   if (!member || member.role !== "agent") return res.status(404).send({ errorMessage: tr("Agent not found") });
+  if (!mayManageKind(req, res, "agent")) return;
   const { phoneNumber } = req.body || {};
   if (phoneNumber !== undefined && !isPhone(phoneNumber)) return res.status(400).send({ errorMessage: tr(AGENT_PHONE) });
   const assignment = await agentAssignment(req.body);
@@ -178,9 +193,10 @@ router.put("/staff/:id/desk", ensureUserAuthorized, requireRole("admin"), async 
 });
 
 /** Corrects a team member's name or email. The email is also their username; the password is not touched. */
-router.put("/staff/:id/profile", ensureUserAuthorized, requireRole("organiser", "admin"), async (req, res) => {
+router.put("/staff/:id/profile", ensureUserAuthorized, allow(["team.manage"], "organiser"), async (req, res) => {
   const member: any = await teamMember(req);
   if (!member) return res.status(404).send({ errorMessage: tr("Staff account not found") });
+  if (!mayManageKind(req, res, member.role)) return;
   const { firstName, lastName, email } = req.body || {};
   const refuse = (errorMessage: string) => res.status(400).send({ errorMessage: tr(errorMessage) });
 
@@ -208,9 +224,10 @@ router.put("/staff/:id/profile", ensureUserAuthorized, requireRole("organiser", 
   res.send({ ...publicUser(member), status: statusOf(member) });
 });
 
-router.delete("/staff/:id", ensureUserAuthorized, requireRole("organiser", "admin"), async (req, res) => {
+router.delete("/staff/:id", ensureUserAuthorized, allow(["team.manage"], "organiser"), async (req, res) => {
   const member = await teamMember(req);
   if (!member) return res.status(404).send({ errorMessage: tr("Staff account not found") });
+  if (!mayManageKind(req, res, member.role!)) return;
   await member.deleteOne();
   res.send({ removed: true });
 });

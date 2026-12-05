@@ -1,6 +1,7 @@
 import { Router, Request, Response } from "express";
 import mongoose from "mongoose";
-import { AuthUser, ensureUserAuthorized, requireRole } from "../middleware/auth";
+import { AuthUser, allow, ensureUserAuthorized } from "../middleware/auth";
+import type { Right } from "../services/rights";
 import { gateBadgeMisses, publicBadgeMisses } from "../middleware/ticketLimits";
 import { badgeModel, badgeScanModel } from "../models/badges";
 import { eventModel } from "../models/events";
@@ -11,11 +12,11 @@ import { formatDateTime } from "../services/format";
 import { currentLanguage, currentLocale, msg, tr } from "../services/i18n";
 
 const router = Router();
-const gateRoles = requireRole("admin", "organiser", "staff");
+const gateRoles = allow(["scan"], "organiser", "staff");
 const NOT_ASSIGNED = msg("You are not assigned to this event");
 
-async function mayHandle(user: AuthUser, eventId: unknown) {
-  if (seesEveryEvent(user)) return true;
+async function mayHandle(user: AuthUser, eventId: unknown, ...rights: Right[]) {
+  if (seesEveryEvent(user, ...rights)) return true;
   return (await workableEventIds(user)).some((id) => String(id) === String(eventId));
 }
 
@@ -45,7 +46,7 @@ router.get("/check/:token", publicBadgeMisses, async (req, res) => {
  */
 router.post("/scan", ensureUserAuthorized, gateRoles, gateBadgeMisses, async (req: Request, res: Response) => {
   const chosen = typeof req.query.event === "string" ? req.query.event : undefined;
-  if (chosen && !(await ticketScope(req.user!, chosen))) return res.status(403).send({ errorMessage: tr(NOT_ASSIGNED), refusal: "not-assigned" });
+  if (chosen && !(await ticketScope(req.user!, chosen, "scan"))) return res.status(403).send({ errorMessage: tr(NOT_ASSIGNED), refusal: "not-assigned" });
   const code = String(req.body?.code ?? "");
   // A staff ID is read first: without its dashes a long one (SMF26-SEC-0001) is as long as a badge's code.
   const staffId = staffIdFrom(code);
@@ -56,7 +57,7 @@ router.post("/scan", ensureUserAuthorized, gateRoles, gateBadgeMisses, async (re
   else if (staffId) return res.status(400).send({ errorMessage: tr("Choose the event first to look a badge up by its staff ID") });
   else return res.status(400).send({ errorMessage: tr("That code is not a staff badge"), refusal: "unknown" });
   if (!badge) return res.status(404).send({ errorMessage: tr("Badge not found"), refusal: "unknown" });
-  if (!(await mayHandle(req.user!, badge.event))) return res.status(403).send({ errorMessage: tr("This badge is not for one of your events"), refusal: "other-event" });
+  if (!(await mayHandle(req.user!, badge.event, "scan"))) return res.status(403).send({ errorMessage: tr("This badge is not for one of your events"), refusal: "other-event" });
 
   const event: any = await eventModel.findById(badge.event);
   const log = (result: string) => badgeScanModel.create({ event: badge.event, badge: badge._id, scannedBy: req.user!._id, result });
@@ -83,11 +84,11 @@ router.post("/scan", ensureUserAuthorized, gateRoles, gateBadgeMisses, async (re
 });
 
 /** A person's picture for the gate and the organiser: logged in, and only for an event they work on. */
-router.get("/:id/photo", ensureUserAuthorized, gateRoles, async (req, res) => {
+router.get("/:id/photo", ensureUserAuthorized, allow(["scan", "events.manage"], "organiser", "staff"), async (req, res) => {
   const id = String(req.params.id);
   const badge: any = mongoose.Types.ObjectId.isValid(id) ? await badgeModel.findById(id).select("photo event") : null;
   if (!badge?.photo) return res.status(404).send({ errorMessage: tr("No picture") });
-  if (!(await mayHandle(req.user!, badge.event))) return res.status(403).send({ errorMessage: tr("This badge is not for one of your events") });
+  if (!(await mayHandle(req.user!, badge.event, "scan", "events.manage"))) return res.status(403).send({ errorMessage: tr("This badge is not for one of your events") });
   const photo = await readBadgePhoto(badge.photo);
   if (!photo) return res.status(404).send({ errorMessage: tr("No picture") });
   res.setHeader("Content-Type", "image/jpeg");

@@ -4,6 +4,13 @@
  * matricule. `tests/translations.test.ts` fails when a sentence has no entry here.
  */
 const lines: Record<string, string> = {
+  // Platform users and their rights
+  "Only a full admin can change an organiser's email or phone number": "Seul un administrateur principal peut modifier l'e-mail ou le numéro de téléphone d'un organisateur",
+  "To manage agents you also need the right to confirm merchant payments": "Pour gérer les agents, il faut aussi le droit de confirmer les paiements marchands",
+  "To manage gate staff you also need the right to scan tickets": "Pour gérer les contrôleurs, il faut aussi le droit de scanner les billets",
+  "Choose at least one right": "Choisissez au moins un droit",
+  "Email is not set up on this server, so the invitation cannot be sent": "L'e-mail n'est pas configuré sur ce serveur, l'invitation ne peut donc pas être envoyée",
+  "They have already chosen a password": "Cette personne a déjà choisi son mot de passe",
   // General
   "Not found": "Introuvable",
   "Something went wrong. Try again": "Une erreur est survenue. Réessayez",

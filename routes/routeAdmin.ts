@@ -1,6 +1,8 @@
 import { Router } from "express";
 import mongoose from "mongoose";
-import { ensureUserAuthorized, publicUser, requireRole, roleOf, ROLES } from "../middleware/auth";
+import { allow, ensureUserAuthorized, publicUser, requireRole, roleOf, ROLES, AuthUser } from "../middleware/auth";
+import { can } from "../services/rights";
+import { showsMoney } from "../services/redact";
 import { userModel } from "../models/users";
 import { eventModel } from "../models/events";
 import { ticketModel } from "../models/tickets";
@@ -9,12 +11,14 @@ import { checkPayment, releaseReservation } from "../services/payments";
 import { fail } from "./routePayments";
 import { isComplimentary, isPaid, paidAmount, paidCurrency, revenueByCurrency, Revenue } from "../services/reporting";
 import { notifyActivated, statusOf, textOf } from "../services/accounts";
+import { mayManage } from "../services/team";
 import { ledgerCsv, ledgerPage } from "../services/paymentLedger";
 import { validEmail } from "../services/email";
 import { msg, tr } from "../services/i18n";
 
 let router = Router();
-router.use(ensureUserAuthorized, requireRole("admin"));
+// The platform's people only. Each route below then names what it takes.
+router.use(ensureUserAuthorized, requireRole("admin", "platform"));
 
 const isConsumed = { $cond: [{ $eq: ["$status", "consumed"] }, 1, 0] };
 
@@ -28,7 +32,7 @@ function addRevenue(into: Revenue, currency: string, amount: number, tickets: nu
 }
 
 /** Platform-wide numbers plus one row per organiser. */
-router.get("/overview", async (req, res) => {
+router.get("/overview", allow(["organisers.view"]), async (req, res) => {
   const [organisers, eventsCount, [ticketTotals], revenue, perEvent, recentEvents] = await Promise.all([
     userModel.find({ role: "organiser" }).select("-password -salt -reset").sort({ createdAt: -1 }),
     eventModel.countDocuments(),
@@ -85,33 +89,47 @@ router.get("/overview", async (req, res) => {
   rows.sort((a: any, b: any) => Number(b.status === "pending") - Number(a.status === "pending"));
   const pending = rows.filter((row: any) => row.status === "pending").length;
 
+  const money = showsMoney(req.user!);
   res.send({
-    totals: { organisers: organisers.length, pending, events: eventsCount, tickets: t.tickets, paid: t.paid, complimentary: t.complimentary, revenue, consumed: t.consumed },
-    organisers: rows,
+    totals: { organisers: organisers.length, pending, events: eventsCount, tickets: t.tickets, paid: t.paid, complimentary: t.complimentary, ...(money && { revenue }), consumed: t.consumed },
+    organisers: money ? rows : rows.map(({ revenue: _, ...row }: any) => row),
     recentEvents,
   });
 });
 
-router.put("/users/:id", async (req, res) => {
+router.put("/users/:id", requireRole("admin"), async (req, res) => {
   const id = String(req.params.id);
   const role = req.body?.role;
   if (!mongoose.Types.ObjectId.isValid(id)) return res.status(404).send({ errorMessage: tr("User not found") });
   if (!ROLES.includes(role)) return res.status(400).send({ errorMessage: tr("Role must be one of {roles}", { roles: ROLES.join(", ") }) });
-  const user = await userModel.findByIdAndUpdate(id, { $set: { role } }, { new: true });
+  // Rights belong to platform users; an account that becomes something else keeps none.
+  const user = await userModel.findByIdAndUpdate(id, { $set: { role }, ...(role !== "platform" && { $unset: { rights: "" } }) }, { new: true });
   if (!user) return res.status(404).send({ errorMessage: tr("User not found") });
   res.send(publicUser(user));
 });
 
-/** A required or optional line of text as sent: trimmed, or null when it is not text or is too long. */
+/** Whether what was sent would give the account another email or phone number. */
+function changesContact(user: any, email: unknown, phoneNumber: any) {
+  if (email !== undefined && validEmail(email) !== user.email) return true;
+  if (phoneNumber === undefined) return false;
+  const had = user.phoneNumber?.phone ? `${user.phoneNumber.countryCode}-${user.phoneNumber.phone}` : "";
+  const sent = phoneNumber === null ? "" : `${phoneNumber?.countryCode}-${phoneNumber?.phone}`;
+  return had !== sent;
+}
+
 /**
  * Corrects an organiser's own details. Only what is sent changes; the password, role and status are not touched.
  * The email is also their username.
  */
-router.put("/users/:id/profile", async (req, res) => {
+router.put("/users/:id/profile", allow(["organisers.manage"]), async (req, res) => {
   const id = String(req.params.id);
   const user: any = mongoose.Types.ObjectId.isValid(id) ? await userModel.findById(id) : null;
   if (!user || roleOf(user) !== "organiser") return res.status(404).send({ errorMessage: tr("Organiser not found") });
   const { organisation, firstName, lastName, email, phoneNumber } = req.body || {};
+  // A password is reset through the email or the phone, so changing either is as good as taking the account.
+  if (req.user!.role !== "admin" && changesContact(user, email, phoneNumber)) {
+    return res.status(403).send({ errorMessage: tr("Only a full admin can change an organiser's email or phone number") });
+  }
   const refuse = (errorMessage: string) => res.status(400).send({ errorMessage: tr(errorMessage) });
 
   for (const [field, value, missing] of [
@@ -152,14 +170,26 @@ router.put("/users/:id/profile", async (req, res) => {
   res.send({ ...publicUser(user), status: statusOf(user) });
 });
 
+/**
+ * Full admins may activate or deactivate anyone. A platform user: organisers with that right, and the gate
+ * staff or agents they may manage. Never another platform user or an admin.
+ */
+function maySetStatus(user: AuthUser, target: string) {
+  if (user.role === "admin") return true;
+  if (target === "organiser") return can(user, "organisers.manage");
+  if (target === "staff" || target === "agent") return mayManage(user, target);
+  return false;
+}
+
 /** Activates, deactivates or reactivates an account. Admin accounts cannot be deactivated, so nobody is locked out. */
-router.put("/users/:id/status", async (req, res) => {
+router.put("/users/:id/status", allow(["organisers.manage", "team.manage"]), async (req, res) => {
   const id = String(req.params.id);
   const status = req.body?.status;
   if (!mongoose.Types.ObjectId.isValid(id)) return res.status(404).send({ errorMessage: tr("User not found") });
   if (status !== "active" && status !== "deactivated") return res.status(400).send({ errorMessage: tr("Status must be active or deactivated") });
   const user = await userModel.findById(id);
   if (!user) return res.status(404).send({ errorMessage: tr("User not found") });
+  if (!maySetStatus(req.user!, roleOf(user))) return res.status(403).send({ errorMessage: tr("You do not have access to this") });
   if (status === "deactivated" && roleOf(user) === "admin") {
     return res.status(400).send({ errorMessage: tr("Admin accounts cannot be deactivated") });
   }
@@ -173,7 +203,7 @@ router.put("/users/:id/status", async (req, res) => {
 });
 
 /** Payment ledger for support, a page at a time, newest first, with a count of each status. */
-router.get("/payments", async (req, res, next) => {
+router.get("/payments", allow(["payments.view"]), async (req, res, next) => {
   try {
     res.send(await ledgerPage(req.query));
   } catch (err) {
@@ -182,7 +212,7 @@ router.get("/payments", async (req, res, next) => {
 });
 
 /** The ledger under the same filters as a spreadsheet. */
-router.get("/payments.csv", async (req, res, next) => {
+router.get("/payments.csv", allow(["payments.view"]), async (req, res, next) => {
   try {
     const csv = await ledgerCsv(req.query);
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
@@ -194,7 +224,7 @@ router.get("/payments.csv", async (req, res, next) => {
 });
 
 /** Re-check a stuck payment with its provider and settle it (issues the ticket on success). */
-router.post("/payments/:refId/verify", async (req, res, next) => {
+router.post("/payments/:refId/verify", allow(["payments.manage"]), async (req, res, next) => {
   try {
     const r = await checkPayment(String(req.params.refId));
     res.status(r.code).send(r.body);
@@ -207,7 +237,7 @@ router.post("/payments/:refId/verify", async (req, res, next) => {
  * Gives up on a pending payment whose provider never answers (e.g. a Lumicash verify that keeps
  * timing out) so its seats go back on sale. It never issues tickets: there is no "mark as paid".
  */
-router.post("/payments/:refId/release", async (req, res, next) => {
+router.post("/payments/:refId/release", allow(["payments.manage"]), async (req, res, next) => {
   const refId = String(req.params.refId);
   try {
     const released = await paymentModel.findOneAndUpdate(

@@ -2,7 +2,7 @@ import { emailModel, EmailStatuses } from "../models/emails";
 import { userModel } from "../models/users";
 import { routeFor } from "./sms/routes";
 import { queueEmail, emailConfigured } from "./outbox";
-import { activatedEmail, newSignupEmail, paymentRejectedEmail, resetEmail, signupReceivedEmail, ticketEmail, EmailLanguage } from "./emailTemplates";
+import { activatedEmail, inviteEmail, newSignupEmail, paymentRejectedEmail, resetEmail, signupReceivedEmail, ticketEmail, EmailLanguage } from "./emailTemplates";
 import { ticketKey } from "./ticketCodes";
 import { webUrl } from "./tickets";
 import { msg, requestLanguage } from "./i18n";
@@ -84,6 +84,10 @@ export async function emailPasswordReset(to: string, link: string, phone?: strin
   return queue({ kind: "reset", to, ...resetEmail(emailLanguage(phone, requestLanguage()), link), sensitive: true });
 }
 
+export async function emailInvite(to: string, link: string, language?: string | null) {
+  return queue({ kind: "invite", to, ...inviteEmail(emailLanguage(undefined, language), link), sensitive: true });
+}
+
 export async function emailAccountActive(to: string, link: string, phone?: string | null, language?: string | null) {
   return queue({ kind: "activated", to, ...activatedEmail(emailLanguage(phone, language), link) });
 }
@@ -95,7 +99,7 @@ export async function emailSignupReceived(to: string, organisation: string, phon
 /** Tells every active admin with an email address that an organiser is waiting to be activated. */
 export async function emailAdminsNewSignup(account: { organisation?: string; firstName?: string; lastName?: string; email: string; phone?: string }) {
   if (!emailConfigured()) return 0;
-  const admins = await userModel.find({ role: "admin", email: { $exists: true, $ne: "" }, status: { $nin: ["pending", "deactivated"] } }).select("email language");
+  const admins = await userModel.find({ $or: [{ role: "admin" }, { role: "platform", rights: "organisers.manage" }], email: { $exists: true, $ne: "" }, status: { $nin: ["pending", "deactivated"] } }).select("email language");
   const name = [account.firstName, account.lastName].filter(Boolean).join(" ") || account.email;
   const about = { organisation: account.organisation, name, email: account.email, phone: account.phone };
   let queued = 0;

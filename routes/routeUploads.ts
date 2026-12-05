@@ -1,6 +1,6 @@
 import { Router } from "express";
 import multer from "multer";
-import { ensureUserAuthorized, requireRole } from "../middleware/auth";
+import { allow, ensureUserAuthorized } from "../middleware/auth";
 import { MAX_POSTER_BYTES, PosterError, savePoster } from "../services/uploads";
 import { tr } from "../services/i18n";
 
@@ -13,7 +13,7 @@ const receive = multer({
 }).single("poster");
 
 /** Takes an event poster and answers with the address to save on the event. */
-router.post("/posters", ensureUserAuthorized, requireRole("admin", "organiser"), (req, res) => {
+router.post("/posters", ensureUserAuthorized, allow(["events.manage"], "organiser"), (req, res) => {
   receive(req, res, async (err: unknown) => {
     if (err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE") {
       return res.status(413).send({ errorMessage: tr("Choose a picture under 8 MB") });

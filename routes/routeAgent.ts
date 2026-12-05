@@ -1,6 +1,7 @@
 import { Router, Request, Response, NextFunction } from "express";
 import mongoose from "mongoose";
-import { ensureUserAuthorized, requireRole, AuthUser } from "../middleware/auth";
+import { allow, ensureUserAuthorized, AuthUser } from "../middleware/auth";
+import { can } from "../services/rights";
 import { paymentModel, PaymentStatuses } from "../models/payments";
 import { eventModel } from "../models/events";
 import { userModel } from "../models/users";
@@ -16,30 +17,30 @@ import { contains, digitsOf, pageOf, searchText } from "../services/paging";
 import { fail } from "./routePayments";
 import { msg, tr, trNumber } from "../services/i18n";
 
-/** Merchant code payments, for agents (their merchant codes, on their assigned events) and admins (everything). */
+/** Merchant code payments, for agents (their merchant codes, on their assigned events) and for the platform (everything). */
 const router = Router();
-router.use(ensureUserAuthorized, requireRole("agent", "admin"));
+router.use(ensureUserAuthorized, allow(["desk"], "agent"));
 
 const NOT_YOURS = msg("You are not assigned to this event");
 const NOT_YOUR_CODE = msg("This merchant code is not one of yours");
 
 async function mayHandle(user: AuthUser, eventId: unknown) {
-  if (seesEveryEvent(user)) return true;
+  if (seesEveryEvent(user, "desk")) return true;
   return (await workableEventIds(user)).some((id) => String(id) === String(eventId));
 }
 
-const mayTake = (user: AuthUser, merchantId: unknown) => seesEveryEvent(user) || Boolean(user.merchants?.includes(String(merchantId)));
+const mayTake = (user: AuthUser, merchantId: unknown) => seesEveryEvent(user, "desk") || Boolean(user.merchants?.includes(String(merchantId)));
 
 /** The payments a person works on: for an agent, those to their merchant codes for their events. */
 async function scopeOf(user: AuthUser) {
-  if (seesEveryEvent(user)) return {};
+  if (seesEveryEvent(user, "desk")) return {};
   const codes = (user.merchants || []).map((id) => new mongoose.Types.ObjectId(id));
   return { event: { $in: await workableEventIds(user) }, "merchant._id": { $in: codes } };
 }
 
 /** The codes the caller may record payments to, and where an agent sells. */
 router.get("/desk", async (req, res) => {
-  if (seesEveryEvent(req.user!)) return res.send({ merchants: await merchantList() });
+  if (seesEveryEvent(req.user!, "desk")) return res.send({ merchants: await merchantList() });
   const [merchants, me] = await Promise.all([
     merchantModel.find({ _id: { $in: req.user!.merchants || [] } }).sort({ name: 1, _id: 1 }),
     userModel.findById(req.user!._id).select("pointOfSale"),
@@ -120,7 +121,8 @@ router.get("/payments", async (req, res) => {
 
   if (done) {
     // What each person confirmed, to set against the merchant records. An agent sees their own.
-    const mine = seesEveryEvent(req.user!) ? {} : { reviewedBy: new mongoose.Types.ObjectId(req.user!._id) };
+    // Everyone's totals are money figures; without the right to them a person sees their own.
+    const mine = can(req.user, "revenue") ? {} : { reviewedBy: new mongoose.Types.ObjectId(req.user!._id) };
     const sums = await paymentModel.aggregate([
       { $match: { provider: "merchant", status: PaymentStatuses.successful, ...mine } },
       { $group: { _id: { by: "$reviewedBy", currency: "$currency" }, payments: { $sum: 1 }, amount: { $sum: "$receivedAmount" }, direct: { $sum: { $cond: ["$direct", 1, 0] } } } },

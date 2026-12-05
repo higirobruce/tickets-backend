@@ -1,5 +1,5 @@
 import { Router, Request, Response } from "express";
-import { ensureUserAuthorized, requireRole } from "../middleware/auth";
+import { allow, ensureUserAuthorized } from "../middleware/auth";
 import { merchantModel, pointOfSaleModel } from "../models/merchants";
 import { paymentModel, PaymentStatuses } from "../models/payments";
 import { userModel } from "../models/users";
@@ -8,7 +8,9 @@ import { msg, tr } from "../services/i18n";
 
 /** Merchant codes and points of sale, which admins keep. */
 const router = Router();
-const admin = [ensureUserAuthorized, requireRole("admin")];
+// Whoever sets up agents picks from these lists, so seeing the team is enough to read them.
+const read = [ensureUserAuthorized, allow(["merchants.view", "team.view"])];
+const manage = [ensureUserAuthorized, allow(["merchants.manage"])];
 
 /** A required line of text: trimmed, or null when it is blank, too long or not text. */
 const line = (value: unknown, max = 100) => {
@@ -95,13 +97,13 @@ for (const kind of KINDS) {
     }
   }
 
-  router.get(kind.path, ...admin, async (req, res) => {
+  router.get(kind.path, ...read, async (req, res) => {
     const [docs, agents] = await Promise.all([kind.model.find().sort({ name: 1, _id: 1 }), agentCounts(kind.assigned)]);
     res.send(docs.map((d: any) => view(d, agents.get(String(d._id)))));
   });
-  router.post(kind.path, ...admin, (req, res) => save(req, res));
-  router.put(`${kind.path}/:id`, ...admin, (req, res) => (isObjectId(String(req.params.id)) ? save(req, res, String(req.params.id)) : missing(res)));
-  router.delete(`${kind.path}/:id`, ...admin, async (req, res) => {
+  router.post(kind.path, ...manage, (req, res) => save(req, res));
+  router.put(`${kind.path}/:id`, ...manage, (req, res) => (isObjectId(String(req.params.id)) ? save(req, res, String(req.params.id)) : missing(res)));
+  router.delete(`${kind.path}/:id`, ...manage, async (req, res) => {
     const id = String(req.params.id);
     if (!isObjectId(id) || !(await kind.model.exists({ _id: id }))) return missing(res);
     const reason = await kind.inUse(id);

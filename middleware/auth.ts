@@ -5,13 +5,17 @@ import { databaseId, publicId } from "../services/publicIds";
 import { userModel } from "../models/users";
 import { BLOCKED_MESSAGES, blockedReason } from "../services/accounts";
 import { tr } from "../services/i18n";
+import { Right, canAny } from "../services/rights";
 
-export type Role = "admin" | "organiser" | "staff" | "agent";
-export const ROLES: Role[] = ["admin", "organiser", "staff", "agent"];
+/** "admin" is a full admin. A "platform" user works for the platform too, with only the rights given. */
+export type Role = "admin" | "platform" | "organiser" | "staff" | "agent";
+export const ROLES: Role[] = ["admin", "platform", "organiser", "staff", "agent"];
 
 export interface AuthUser {
   _id: string;
   role: Role;
+  /** A platform user's rights (services/rights). */
+  rights?: string[];
   /** Set for gate staff that belong to one organiser. */
   organiser?: string;
   /** The events gate staff and agents are assigned to. */
@@ -83,7 +87,9 @@ export function publicUser(user: any) {
   delete plain.password;
   delete plain.salt;
   delete plain.reset;
+  delete plain.otp;
   delete plain.statusHistory;
+  delete plain.accessHistory;
   plain.role = roleOf(plain);
   return plain;
 }
@@ -113,7 +119,7 @@ export async function ensureUserAuthorized(
   // Logins made before stand-ins carry the id itself; they work until they expire.
   const id = databaseId(payload.sub) ?? String(payload.sub);
   const account: any = mongoose.isValidObjectId(id)
-    ? await userModel.findById(id).select("role status organiser events allEvents merchants email firstName lastName").lean()
+    ? await userModel.findById(id).select("role rights status organiser events allEvents merchants email firstName lastName").lean()
     : null;
   if (!account) return res.status(401).send({ errorMessage: tr("Please log in again") });
   const blocked = await blockedReason(account);
@@ -121,6 +127,7 @@ export async function ensureUserAuthorized(
   req.user = {
     _id: id,
     role: roleOf(account),
+    rights: (account.rights || []).map(String),
     organiser: account.organiser ? String(account.organiser) : undefined,
     events: (account.events || []).map(String),
     allEvents: Boolean(account.allEvents),
@@ -136,6 +143,15 @@ export async function ensureUserAuthorized(
 export function requireRole(...roles: Role[]) {
   return (req: Request, res: Response, next: NextFunction) => {
     if (req.user && roles.includes(req.user.role)) return next();
+    res.status(403).send({ errorMessage: tr("You do not have access to this") });
+  };
+}
+
+/** Use after ensureUserAuthorized. Full admins, platform users holding one of `rights`, and the other roles named. */
+export function allow(rights: Right[], ...roles: Role[]) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const user = req.user;
+    if (user && (user.role === "admin" || roles.includes(user.role) || canAny(user, ...rights))) return next();
     res.status(403).send({ errorMessage: tr("You do not have access to this") });
   };
 }

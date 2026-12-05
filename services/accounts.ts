@@ -35,17 +35,20 @@ export async function blockedReason(account: { status?: string | null; role?: st
   return null;
 }
 
-/** Ids, as text, of the accounts whose events are off sale and off the public site. */
+/**
+ * Ids, as text, of the organisers whose events are off sale and off the public site. Events made by the
+ * platform's own people are the platform's, and stay when their account is deactivated.
+ */
 export async function inactiveOwners() {
-  const ids = await userModel.find({ status: { $in: ["pending", "deactivated"] } }).distinct("_id");
+  const ids = await userModel.find({ role: "organiser", status: { $in: ["pending", "deactivated"] } }).distinct("_id");
   return new Set(ids.map(String));
 }
 
 /** Events from before accounts had owners stay public. */
 export async function ownerIsActive(owner: unknown) {
   if (!owner) return true;
-  const account = await userModel.findById(owner).select("status");
-  return !account || statusOf(account) === "active";
+  const account = await userModel.findById(owner).select("role status");
+  return !account || account.role !== "organiser" || statusOf(account) === "active";
 }
 
 export function accountPhone(account: any) {

@@ -52,14 +52,14 @@ const setup = async (event: any) => ({
 });
 
 router.get("/badge-setup", ...guard, async (req, res) => {
-  const event = await loadManagedEvent(req, res);
+  const event = await loadManagedEvent(req, res, "events.manage");
   if (!event) return;
   res.send(await setup(event));
 });
 
 /** The organiser's zones for each role. A role left out keeps what it had. */
 router.put("/badge-zones", ...guard, async (req, res) => {
-  const event: any = await loadManagedEvent(req, res);
+  const event: any = await loadManagedEvent(req, res, "events.manage");
   if (!event) return;
   const given = req.body?.zones;
   if (!given || typeof given !== "object" || Array.isArray(given)) return res.status(400).send({ errorMessage: tr("Send the zones for each role") });
@@ -77,7 +77,7 @@ router.put("/badge-zones", ...guard, async (req, res) => {
 
 /** Adds one person. */
 router.post("/badges", ...guard, async (req, res) => {
-  const event = await loadManagedEvent(req, res);
+  const event = await loadManagedEvent(req, res, "events.manage");
   if (!event) return;
   const fullName = cleanName(req.body?.fullName);
   if (!fullName) return res.status(400).send({ errorMessage: tr("Enter the person's full name") });
@@ -93,7 +93,7 @@ router.post("/badges", ...guard, async (req, res) => {
  * for the rows that are fine and lists the ones it skipped.
  */
 router.post("/badges/import", ...guard, async (req, res) => {
-  const event = await loadManagedEvent(req, res);
+  const event = await loadManagedEvent(req, res, "events.manage");
   if (!event) return;
   if (typeof req.body?.csv !== "string") return res.status(400).send({ errorMessage: tr("Send the file's text as csv") });
   const plan = await planImport(event._id, req.body.csv);
@@ -108,7 +108,7 @@ router.post("/badges/import", ...guard, async (req, res) => {
 
 /** One page of the event's badges, newest first, with the last time each was scanned. */
 router.get("/badges", ...guard, async (req, res) => {
-  const event: any = await loadManagedEvent(req, res);
+  const event: any = await loadManagedEvent(req, res, "events.manage");
   if (!event) return;
   const filter: any = { event: event._id };
   if (roleByKey(req.query.role)) filter.role = req.query.role;
@@ -131,7 +131,7 @@ router.get("/badges", ...guard, async (req, res) => {
 
 /** The scans of this event's badges, newest first. Kept apart from ticket scans. */
 router.get("/badges/scans", ...guard, async (req, res) => {
-  const event = await loadManagedEvent(req, res);
+  const event = await loadManagedEvent(req, res, "events.manage");
   if (!event) return;
   const total = await badgeScanModel.countDocuments({ event: event._id });
   const { size, pages, page, skip } = pageOf(req.query, total);
@@ -153,7 +153,7 @@ router.get("/badges/scans", ...guard, async (req, res) => {
 
 /** Print-ready badges as a PDF: all active ones, or those chosen by `ids`, `role`, `q`. */
 router.post("/badges/pdf", ...guard, async (req, res) => {
-  const event: any = await loadManagedEvent(req, res);
+  const event: any = await loadManagedEvent(req, res, "events.manage");
   if (!event) return;
   const layout = req.body?.layout === "sheet" ? "sheet" : "single";
   const filter: any = { event: event._id, status: req.body?.includeRevoked ? { $in: ["active", "revoked"] } : "active" };
@@ -185,7 +185,7 @@ router.post("/badges/pdf", ...guard, async (req, res) => {
 
 /** What the badge's QR holds and the picture of it, for the on-screen preview. */
 router.get("/badges/:badgeId/preview", ...guard, async (req, res) => {
-  const event: any = await loadManagedEvent(req, res);
+  const event: any = await loadManagedEvent(req, res, "events.manage");
   if (!event) return;
   const badge = await loadBadge(req, res, event);
   if (!badge) return;
@@ -195,7 +195,7 @@ router.get("/badges/:badgeId/preview", ...guard, async (req, res) => {
 
 /** Changes a person's details. A new role means a new badge, so the old QR stops working. */
 router.put("/badges/:badgeId", ...guard, async (req, res) => {
-  const event: any = await loadManagedEvent(req, res);
+  const event: any = await loadManagedEvent(req, res, "events.manage");
   if (!event) return;
   const badge = await loadBadge(req, res, event);
   if (!badge) return;
@@ -227,7 +227,7 @@ router.put("/badges/:badgeId", ...guard, async (req, res) => {
 /** The person's picture, cropped square. It is kept privately. */
 const receive = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_PHOTO_BYTES, files: 1, fields: 0 } }).single("photo");
 router.post("/badges/:badgeId/photo", ...guard, async (req, res) => {
-  const event: any = await loadManagedEvent(req, res);
+  const event: any = await loadManagedEvent(req, res, "events.manage");
   if (!event) return;
   const badge = await loadBadge(req, res, event);
   if (!badge) return;
@@ -250,7 +250,7 @@ router.post("/badges/:badgeId/photo", ...guard, async (req, res) => {
 });
 
 router.delete("/badges/:badgeId/photo", ...guard, async (req, res) => {
-  const event: any = await loadManagedEvent(req, res);
+  const event: any = await loadManagedEvent(req, res, "events.manage");
   if (!event) return;
   const badge = await loadBadge(req, res, event);
   if (!badge) return;
@@ -262,7 +262,7 @@ router.delete("/badges/:badgeId/photo", ...guard, async (req, res) => {
 
 /** A lost or withdrawn badge: from now on its QR fails at the gate, and says why. */
 router.post("/badges/:badgeId/revoke", ...guard, async (req, res) => {
-  const event: any = await loadManagedEvent(req, res);
+  const event: any = await loadManagedEvent(req, res, "events.manage");
   if (!event) return;
   const badge = await loadBadge(req, res, event);
   if (!badge) return;
@@ -278,7 +278,7 @@ router.post("/badges/:badgeId/revoke", ...guard, async (req, res) => {
 
 /** Takes a revocation back, for one made by mistake. */
 router.post("/badges/:badgeId/restore", ...guard, async (req, res) => {
-  const event: any = await loadManagedEvent(req, res);
+  const event: any = await loadManagedEvent(req, res, "events.manage");
   if (!event) return;
   const badge = await loadBadge(req, res, event);
   if (!badge) return;
@@ -292,7 +292,7 @@ router.post("/badges/:badgeId/restore", ...guard, async (req, res) => {
 
 /** A replacement for a lost badge: the same person and staff ID, a new QR. The old QR stops working. */
 router.post("/badges/:badgeId/reissue", ...guard, async (req, res) => {
-  const event: any = await loadManagedEvent(req, res);
+  const event: any = await loadManagedEvent(req, res, "events.manage");
   if (!event) return;
   const badge = await loadBadge(req, res, event);
   if (!badge) return;
@@ -308,7 +308,7 @@ router.post("/badges/:badgeId/reissue", ...guard, async (req, res) => {
 
 /** Removes a badge nobody has scanned, such as one made by mistake. A used one is revoked instead. */
 router.delete("/badges/:badgeId", ...guard, async (req, res) => {
-  const event: any = await loadManagedEvent(req, res);
+  const event: any = await loadManagedEvent(req, res, "events.manage");
   if (!event) return;
   const badge = await loadBadge(req, res, event);
   if (!badge) return;

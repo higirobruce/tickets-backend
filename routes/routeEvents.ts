@@ -1,12 +1,14 @@
 import { Router, Request, Response } from "express";
 import mongoose from "mongoose";
-import { ensureUserAuthorized, requireRole } from "../middleware/auth";
+import { allow, ensureUserAuthorized } from "../middleware/auth";
+import { can } from "../services/rights";
 import { createEvent, findEvent, getAllEvents } from "../controllers/controllerEvents";
 import { eventModel } from "../models/events";
 import { seesEveryEvent, workableEventIds } from "../services/access";
 import { loadManagedEvent } from "../services/managedEvent";
 import eventBadges from "./routeEventBadges";
 import { PRINTABLE, eventDashboard, eventTickets, printableIds, scannedByPackage, withScanned } from "../services/dashboard";
+import { dashboardFor, showsMoney, withoutAmounts } from "../services/redact";
 import { MAX_PRINT_TICKETS, renderTicketSheets, ticketArt } from "../services/ticketSheet";
 import { mergePackages, publicEvent } from "../services/events";
 import { issueTickets, phoneFromPayload, ticketLink, ticketSms, toInternational } from "../services/tickets";
@@ -47,9 +49,12 @@ router.get("/", async (req, res) => {
   res.send((await getAllEvents()).filter((e: any) => e.published !== false && !hidden.has(String(e.owner))).map(publicEvent));
 });
 
-/** Events the caller manages: their own for organisers, everything for admins. Packages carry `scanned`. */
-router.get("/mine", ensureUserAuthorized, async (req, res) => {
-  const filter = seesEveryEvent(req.user!) ? {} : { owner: req.user!._id };
+/**
+ * Events the caller manages: their own for organisers, everything for admins and for platform users whose
+ * screens list events. Packages carry `scanned`.
+ */
+router.get("/mine", ensureUserAuthorized, allow(["events.view", "team.view", "payments.view"], "organiser", "staff", "agent"), async (req, res) => {
+  const filter = seesEveryEvent(req.user!, "events.view", "team.view", "payments.view") ? {} : { owner: req.user!._id };
   const [events, hidden] = await Promise.all([eventModel.find(filter).sort({ date: -1 }), inactiveOwners()]);
   // Each package also says how many of its tickets were scanned at the gate.
   const scanned = await scannedByPackage(events.map((e) => e._id));
@@ -57,8 +62,8 @@ router.get("/mine", ensureUserAuthorized, async (req, res) => {
 });
 
 /** The events the caller works on: for gate staff and agents, the ones assigned to them. */
-router.get("/assigned", ensureUserAuthorized, async (req, res) => {
-  const filter = seesEveryEvent(req.user!) ? {} : { _id: { $in: await workableEventIds(req.user!) } };
+router.get("/assigned", ensureUserAuthorized, allow(["scan", "desk"], "organiser", "staff", "agent"), async (req, res) => {
+  const filter = seesEveryEvent(req.user!, "scan", "desk") ? {} : { _id: { $in: await workableEventIds(req.user!) } };
   const [events, hidden] = await Promise.all([eventModel.find(filter).sort({ date: 1 }), inactiveOwners()]);
   res.send(events.map((event) => marked(event, hidden)));
 });
@@ -123,10 +128,10 @@ router.get("/:id/sellers", async (req, res) => {
 });
 
 router.get("/:id/dashboard", ensureUserAuthorized, async (req, res) => {
-  const event = await loadManagedEvent(req, res);
+  const event = await loadManagedEvent(req, res, "events.view");
   if (!event) return;
   try {
-    res.send({ event: marked(event, await inactiveOwners()), ...(await eventDashboard(event._id)) });
+    res.send({ event: marked(event, await inactiveOwners()), ...dashboardFor(req.user!, await eventDashboard(event._id)) });
   } catch (err) {
     res.status(500).send({ errorMessage: failureText(err) });
   }
@@ -134,7 +139,7 @@ router.get("/:id/dashboard", ensureUserAuthorized, async (req, res) => {
 
 /** Free tickets issued by the organiser (guests, press, sponsors). They count against capacity, never as revenue. */
 router.post("/:id/complimentary", ensureUserAuthorized, async (req, res) => {
-  const event = await loadManagedEvent(req, res);
+  const event = await loadManagedEvent(req, res, "complimentary");
   if (!event) return;
   const { packageId, quantity, phone, note, email, name } = req.body || {};
   const pkg: any = (event.packages as any[]).find((p) => String(p._id) === String(packageId));
@@ -164,10 +169,11 @@ router.post("/:id/complimentary", ensureUserAuthorized, async (req, res) => {
 
 /** The organiser's ticket list: a page at a time, with search and a status filter. */
 router.get("/:id/tickets", ensureUserAuthorized, async (req, res) => {
-  const event = await loadManagedEvent(req, res);
+  const event = await loadManagedEvent(req, res, "attendees.view");
   if (!event) return;
   try {
-    res.send(await eventTickets(event._id, req.query));
+    const found = await eventTickets(event._id, req.query);
+    res.send(showsMoney(req.user!) ? found : { ...found, tickets: found.tickets.map(withoutAmounts) });
   } catch (err) {
     res.status(500).send({ errorMessage: failureText(err) });
   }
@@ -175,7 +181,7 @@ router.get("/:id/tickets", ensureUserAuthorized, async (req, res) => {
 
 /** Every printable ticket the search and filter leave, for "select all". */
 router.get("/:id/tickets/printable", ensureUserAuthorized, async (req, res) => {
-  const event = await loadManagedEvent(req, res);
+  const event = await loadManagedEvent(req, res, "complimentary");
   if (!event) return;
   try {
     res.send({ ids: await printableIds(event._id, req.query) });
@@ -186,7 +192,7 @@ router.get("/:id/tickets/printable", ensureUserAuthorized, async (req, res) => {
 
 /** The chosen complimentary tickets as a PDF to print and cut: four to an A4 page. Paid tickets are never printed. */
 router.post("/:id/tickets/print", ensureUserAuthorized, async (req, res) => {
-  const event: any = await loadManagedEvent(req, res);
+  const event: any = await loadManagedEvent(req, res, "complimentary");
   if (!event) return;
   const asked: unknown[] = Array.isArray(req.body?.ids) ? req.body.ids : [];
   const ids = [...new Set(asked.map(String))];
@@ -249,7 +255,7 @@ async function loadTicket(req: Request, res: Response, event: any) {
  * `key` is the ticket's code (or the number of one sold before codes), and it must belong to this event.
  */
 router.get("/:id/tickets/:key/sms", ensureUserAuthorized, async (req, res) => {
-  const event = await loadManagedEvent(req, res);
+  const event = await loadManagedEvent(req, res, "attendees.view");
   if (!event) return;
   const ticket = await loadTicket(req, res, event);
   if (!ticket) return;
@@ -265,7 +271,7 @@ export const MAX_SMS_RESENDS = 5;
  * service, so `sent` is true only when it took the message.
  */
 router.post("/:id/tickets/:key/sms", ensureUserAuthorized, async (req, res) => {
-  const event = await loadManagedEvent(req, res);
+  const event = await loadManagedEvent(req, res, "attendees.manage");
   if (!event) return;
   const ticket = await loadTicket(req, res, event);
   if (!ticket) return;
@@ -299,7 +305,7 @@ router.post("/:id/tickets/:key/sms", ensureUserAuthorized, async (req, res) => {
  * Same limits and access as sending the SMS again.
  */
 router.post("/:id/tickets/:key/email", ensureUserAuthorized, async (req, res) => {
-  const event = await loadManagedEvent(req, res);
+  const event = await loadManagedEvent(req, res, "attendees.manage");
   if (!event) return;
   const ticket = await loadTicket(req, res, event);
   if (!ticket) return;
@@ -325,7 +331,7 @@ router.post("/:id/tickets/:key/email", ensureUserAuthorized, async (req, res) =>
 });
 
 router.get("/:id/attendees.csv", ensureUserAuthorized, async (req, res) => {
-  const event = await loadManagedEvent(req, res);
+  const event = await loadManagedEvent(req, res, "attendees.view");
   if (!event) return;
   const tickets = await ticketModel.find({ event: event._id }).sort({ createdAt: 1, _id: 1 });
   const rows = [[msg("ticket"), msg("package"), msg("status"), msg("phone"), msg("buyer"), msg("email"), msg("amount"), msg("currency"), msg("purchased_at"), msg("checked_in_at")].map((heading) => tr(heading) as any)];
@@ -337,7 +343,7 @@ router.get("/:id/attendees.csv", ensureUserAuthorized, async (req, res) => {
       toInternational(t.payment?.phone ?? t.momoPayload?.payer?.partyId) || "",
       t.buyer?.name,
       t.buyer?.email,
-      t.complimentary ? 0 : (t.payment?.amount ?? t.momoPayload?.amount),
+      !showsMoney(req.user!) ? "" : t.complimentary ? 0 : (t.payment?.amount ?? t.momoPayload?.amount),
       t.payment?.currency ?? t.ticketPackage?.currency ?? "",
       t.createdAt ? formatStamp(t.createdAt) : "",
       t.status === "consumed" && t.updatedAt ? formatStamp(t.updatedAt) : "",
@@ -351,7 +357,7 @@ router.get("/:id/attendees.csv", ensureUserAuthorized, async (req, res) => {
 
 /** One SMS to every distinct ticket holder of the event, prefixed with the event title. */
 router.post("/:id/broadcast", ensureUserAuthorized, async (req, res) => {
-  const event = await loadManagedEvent(req, res);
+  const event = await loadManagedEvent(req, res, "messages");
   if (!event) return;
   const message = String(req.body?.message || "").trim();
   if (!message) return res.status(400).send({ errorMessage: tr("Write the message to send") });
@@ -368,7 +374,7 @@ router.post("/:id/broadcast", ensureUserAuthorized, async (req, res) => {
 
 /** Postpone, cancel, or take either back. Everything else about an event's state follows its dates. */
 router.post("/:id/status", ensureUserAuthorized, async (req, res) => {
-  const event = await loadManagedEvent(req, res);
+  const event = await loadManagedEvent(req, res, "events.manage");
   if (!event) return;
   const action = String(req.body?.action || "");
   const status = Object.prototype.hasOwnProperty.call(ACTIONS, action) ? ACTIONS[action] : null;
@@ -393,7 +399,7 @@ router.post("/:id/status", ensureUserAuthorized, async (req, res) => {
   }
 });
 
-router.post("/", ensureUserAuthorized, requireRole("admin", "organiser"), async (req, res) => {
+router.post("/", ensureUserAuthorized, allow(["events.manage"], "organiser"), async (req, res) => {
   try {
     // The slug comes from the title, and a new event is simply scheduled.
     const { owner, slug, status, ...fields } = req.body || {};
@@ -401,7 +407,7 @@ router.post("/", ensureUserAuthorized, requireRole("admin", "organiser"), async 
     if (problem) return res.status(400).send({ errorMessage: problem });
     const doc = {
       ...fields,
-      owner: req.user!.role === "admin" && owner ? owner : req.user!._id,
+      owner: can(req.user, "events.manage") && owner ? owner : req.user!._id,
     };
     res.status(201).send(await createEvent(doc));
   } catch (err) {
@@ -410,7 +416,7 @@ router.post("/", ensureUserAuthorized, requireRole("admin", "organiser"), async 
 });
 
 router.put("/:id", ensureUserAuthorized, async (req, res) => {
-  const event = await loadManagedEvent(req, res);
+  const event = await loadManagedEvent(req, res, "events.manage");
   if (!event) return;
   const updates: any = {};
   for (const key of EDITABLE) {

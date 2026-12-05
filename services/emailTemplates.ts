@@ -29,6 +29,10 @@ const COPY = {
     activeSubject: "Votre compte TikEventz est activé",
     activeBody: "Votre compte a été activé. Vous pouvez maintenant vous connecter.",
     activeButton: "Se connecter",
+    inviteSubject: "Votre accès à TikEventz",
+    inviteBody: "Un accès à la plateforme TikEventz vous a été créé. Choisissez votre mot de passe pour commencer. Le lien ne fonctionne qu'une fois et expire dans 48 heures.",
+    inviteButton: "Choisir mon mot de passe",
+    inviteIgnore: "Si vous n'attendiez pas ce message, ignorez-le.",
     signupSubject: "Votre inscription TikEventz est bien reçue",
     signupBody: (org: string) => `Merci${org ? `, ${org}` : ""}. Votre compte attend l'activation par notre équipe. Nous vous écrirons dès qu'il sera actif.`,
     rejectedSubject: (id: string) => `Paiement ${id} non confirmé`,
@@ -59,6 +63,10 @@ const COPY = {
     activeSubject: "Your TikEventz account is active",
     activeBody: "Your account has been activated. You can now log in.",
     activeButton: "Log in",
+    inviteSubject: "Your TikEventz access",
+    inviteBody: "You have been given access to the TikEventz platform. Choose your password to start. The link works once and expires in 48 hours.",
+    inviteButton: "Choose my password",
+    inviteIgnore: "If you were not expecting this, you can ignore the email.",
     signupSubject: "We received your TikEventz registration",
     signupBody: (org: string) => `Thank you${org ? `, ${org}` : ""}. Your account is waiting for our team to activate it. We will email you as soon as it is active.`,
     rejectedSubject: (id: string) => `Payment ${id} not confirmed`,
@@ -156,6 +164,16 @@ export function resetEmail(lang: EmailLanguage, link: string): Built {
     subject: t.resetSubject,
     text: `${t.resetBody}\n${link}\n\n${t.resetIgnore}`,
     html: shell(lang, { preheader: t.resetBody, body: `${p(escape(t.resetBody))}${p(button(t.resetButton, link))}`, footer: [t.resetIgnore] }),
+  };
+}
+
+/** For a new platform user: the link where they choose their own password. */
+export function inviteEmail(lang: EmailLanguage, link: string): Built {
+  const t = COPY[lang];
+  return {
+    subject: t.inviteSubject,
+    text: `${t.inviteBody}\n${link}\n\n${t.inviteIgnore}`,
+    html: shell(lang, { preheader: t.inviteBody, body: `${p(escape(t.inviteBody))}${p(button(t.inviteButton, link))}`, footer: [t.inviteIgnore] }),
   };
 }
 

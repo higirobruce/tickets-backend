@@ -1,15 +1,17 @@
 import mongoose from "mongoose";
 import { AuthUser } from "../middleware/auth";
 import { eventModel } from "../models/events";
+import { Right, can, canAny } from "./rights";
 
-/** Only admins work across every event. */
-export function seesEveryEvent(user: AuthUser) {
-  return user.role === "admin";
+/** Full admins work across every event, and so does a platform user holding one of the rights asked for. */
+export function seesEveryEvent(user: AuthUser, ...rights: Right[]) {
+  return user.role === "admin" || canAny(user, ...rights);
 }
 
-export function canManageEvent(user: AuthUser, event: { owner?: any } | null) {
+/** An organiser may do anything with their own events; a platform user needs the right for what they are doing. */
+export function canManageEvent(user: AuthUser, event: { owner?: any } | null, right: Right) {
   if (!event) return false;
-  if (user.role === "admin") return true;
+  if (can(user, right)) return true;
   return user.role === "organiser" && String(event.owner || "") === user._id;
 }
 
@@ -32,9 +34,9 @@ export async function workableEventIds(user: AuthUser) {
  * Narrows a ticket query to what the user may see.
  * Returns null when the requested event is not theirs.
  */
-export async function ticketScope(user: AuthUser, eventId?: string) {
+export async function ticketScope(user: AuthUser, eventId?: string, ...rights: Right[]) {
   if (eventId && !mongoose.Types.ObjectId.isValid(eventId)) return null;
-  if (seesEveryEvent(user)) {
+  if (seesEveryEvent(user, ...rights)) {
     return eventId ? { event: new mongoose.Types.ObjectId(eventId) } : {};
   }
   const owned = await workableEventIds(user);

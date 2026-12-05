@@ -1,9 +1,19 @@
 import { userModel } from "../models/users";
 import { eventModel } from "../models/events";
 import { isObjectId } from "./slugs";
+import { can } from "./rights";
 
 /** Gate staff and agents work only on the events they are assigned to. */
 export const TEAM_ROLES = ["staff", "agent"];
+
+/**
+ * Whether this person may add, change or remove a gate account or an agent. Whoever does can choose its
+ * password, so a platform user needs, besides the team, the right to what that account does.
+ */
+export function mayManage(user: { role: string; rights?: string[] }, kind: string) {
+  if (user.role !== "platform") return true; // admins, and organisers with their own gate staff
+  return can(user, "team.manage") && can(user, kind === "agent" ? "desk" : "scan");
+}
 
 /**
  * The event ids in `ids` when every one exists, and belongs to `owner` when one is given.
