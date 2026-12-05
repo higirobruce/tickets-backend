@@ -16,7 +16,7 @@ import { ticketQuery, ticketRef } from "../services/ticketCodes";
 import { findTicket } from "../controllers/controllerTickets";
 import { publicCheckMisses } from "../middleware/ticketLimits";
 import { Statuses } from "../models/shared";
-import { onlinePayments, sellersFor } from "../services/selling";
+import { onlinePayments, sellingPoints } from "../services/selling";
 import { inactiveOwners, ownerIsActive } from "../services/accounts";
 import { dateChanges, endOf, eventState, newDatesProblem } from "../services/eventTiming";
 import { countNewLimits, holdSeats, reserveCapacity } from "../services/payments";
@@ -116,7 +116,7 @@ router.get("/:id/sellers", async (req, res) => {
     }
     const online = onlinePayments();
     // Agents' names and numbers are given out only while buyers need them.
-    res.send({ online, sellers: online ? [] : await sellersFor(event) });
+    res.send({ online, points: online ? [] : await sellingPoints(event) });
   } catch (err) {
     res.status(500).send({ errorMessage: tr("The agents could not be listed. Try again") });
   }

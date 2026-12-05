@@ -11,38 +11,56 @@ export const onlinePayments = () => ["on", "true", "yes", "1"].includes(String(p
 
 export const ONLINE_OFF = msg("Online payment is not available yet. Buy your ticket from one of our agents");
 
-const byName = (a: string, b: string) => a.localeCompare(b);
+/** Names are often numbered ("2. Shop ..."), so 10 comes after 9. */
+const byName = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
+
+interface Contact {
+  phone: string | null;
+  merchants: string[];
+}
 
 /**
- * The agents a buyer can go to for an event: active, assigned to it, and holding a merchant code to
- * record the payment on. Shown to anyone, so only what is needed to reach them: name, phone, where they
- * sit and the merchants they work with.
+ * Where a buyer can go for an event's tickets: every point of sale, with how to reach the agents there who
+ * can sell this event (active, assigned to it and holding a merchant code to record the payment on).
+ * Shown to anyone, so no agent is named: only the place, phone numbers and merchant names.
  */
-export async function sellersFor(event: { _id: any; owner?: any }) {
-  const agents = await userModel
-    .find({
-      role: "agent",
-      status: { $nin: ["pending", "deactivated"] },
-      "merchants.0": { $exists: true },
-      $or: [{ events: event._id }, { allEvents: true, organiser: { $in: [null, event.owner ?? null] } }],
-    })
-    .select("firstName lastName phoneNumber pointOfSale merchants");
-  const [places, merchants] = await Promise.all([
-    pointOfSaleModel.find({ _id: { $in: agents.map((a: any) => a.pointOfSale).filter(Boolean) } }),
-    merchantModel.find({ _id: { $in: agents.flatMap((a: any) => a.merchants || []) } }),
+export async function sellingPoints(event: { _id: any; owner?: any }) {
+  const [places, agents] = await Promise.all([
+    pointOfSaleModel.find(),
+    userModel
+      .find({
+        role: "agent",
+        status: { $nin: ["pending", "deactivated"] },
+        pointOfSale: { $ne: null },
+        "merchants.0": { $exists: true },
+        $or: [{ events: event._id }, { allEvents: true, organiser: { $in: [null, event.owner ?? null] } }],
+      })
+      .select("phoneNumber pointOfSale merchants"),
   ]);
-  const placeOf = new Map(places.map((p) => [String(p._id), { name: p.name, address: p.address }]));
+  const merchants = await merchantModel.find({ _id: { $in: agents.flatMap((a: any) => a.merchants || []) } });
   const merchantName = new Map(merchants.map((m) => [String(m._id), m.name]));
 
-  return agents
-    .map((a: any) => ({
-      name: [a.firstName, a.lastName].filter(Boolean).join(" "),
-      phone: accountPhone(a),
-      pointOfSale: placeOf.get(String(a.pointOfSale)) ?? null,
-      merchants: (a.merchants || []).map((id: unknown) => merchantName.get(String(id))).filter(Boolean).sort(byName) as string[],
+  /** Per point of sale, the merchants behind each number. Agents without one share the entry with no phone. */
+  const atPlace = new Map<string, Map<string | null, Set<string>>>();
+  for (const agent of agents as any[]) {
+    const names = (agent.merchants || []).map((id: unknown) => merchantName.get(String(id))).filter(Boolean) as string[];
+    if (!names.length) continue;
+    const key = String(agent.pointOfSale);
+    const numbers = atPlace.get(key) ?? new Map<string | null, Set<string>>();
+    const phone = accountPhone(agent) || null;
+    numbers.set(phone, new Set([...(numbers.get(phone) ?? []), ...names]));
+    atPlace.set(key, numbers);
+  }
+
+  /** Those that can be called come first, then those with merchants to pay, then the rest. */
+  const rank = (contacts: Contact[]) => (contacts.some((c) => c.phone) ? 0 : contacts.length ? 1 : 2);
+  return places
+    .map((place) => ({
+      name: place.name,
+      address: place.address,
+      contacts: [...(atPlace.get(String(place._id)) ?? [])]
+        .map(([phone, names]): Contact => ({ phone, merchants: [...names].sort(byName) }))
+        .sort((a, b) => Number(!a.phone) - Number(!b.phone) || byName(a.phone ?? "", b.phone ?? "")),
     }))
-    // Someone who can neither be called nor visited, or whose merchants are gone, is no help to a buyer.
-    .filter((s) => (s.phone || s.pointOfSale) && s.merchants.length)
-    // Those who can be called come first.
-    .sort((a, b) => Number(!a.phone) - Number(!b.phone) || byName(a.pointOfSale?.name ?? "", b.pointOfSale?.name ?? "") || byName(a.name, b.name));
+    .sort((a, b) => rank(a.contacts) - rank(b.contacts) || byName(a.name, b.name));
 }
