@@ -26,6 +26,9 @@ const COPY = {
     resetBody: "Ouvrez le lien ci-dessous pour choisir un nouveau mot de passe. Il ne fonctionne qu'une fois et expire dans une heure.",
     resetButton: "Choisir un nouveau mot de passe",
     resetIgnore: "Si vous n'avez rien demandé, ignorez ce message.",
+    changedSubject: "Votre mot de passe TikEventz a été changé",
+    changedBody: "Un administrateur a défini un nouveau mot de passe pour votre compte TikEventz. L'ancien ne fonctionne plus et vous avez été déconnecté. Connectez-vous avec le nouveau mot de passe qu'on vous a communiqué.",
+    changedIgnore: "Vous n'attendiez pas ce changement ? Contactez TikEventz.",
     activeSubject: "Votre compte TikEventz est activé",
     activeBody: "Votre compte a été activé. Vous pouvez maintenant vous connecter.",
     activeButton: "Se connecter",
@@ -60,6 +63,9 @@ const COPY = {
     resetBody: "Open the link below to choose a new password. It works once and expires in one hour.",
     resetButton: "Choose a new password",
     resetIgnore: "If you did not ask for this, you can ignore the email.",
+    changedSubject: "Your TikEventz password was changed",
+    changedBody: "An administrator has set a new password for your TikEventz account. The old one no longer works and you have been signed out. Log in with the new password you were given.",
+    changedIgnore: "Were you not expecting this change? Contact TikEventz.",
     activeSubject: "Your TikEventz account is active",
     activeBody: "Your account has been activated. You can now log in.",
     activeButton: "Log in",
@@ -174,6 +180,16 @@ export function inviteEmail(lang: EmailLanguage, link: string): Built {
     subject: t.inviteSubject,
     text: `${t.inviteBody}\n${link}\n\n${t.inviteIgnore}`,
     html: shell(lang, { preheader: t.inviteBody, body: `${p(escape(t.inviteBody))}${p(button(t.inviteButton, link))}`, footer: [t.inviteIgnore] }),
+  };
+}
+
+/** Tells someone an administrator gave them a new password. The password is never in it. */
+export function passwordChangedEmail(lang: EmailLanguage, link: string): Built {
+  const t = COPY[lang];
+  return {
+    subject: t.changedSubject,
+    text: `${t.changedBody}\n${link}\n\n${t.changedIgnore}`,
+    html: shell(lang, { preheader: t.changedBody, body: `${p(escape(t.changedBody))}${p(button(t.activeButton, link))}`, footer: [t.changedIgnore] }),
   };
 }
 

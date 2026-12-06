@@ -42,6 +42,8 @@ export const userSchema = new mongoose.Schema(
     rights: { type: [String], default: undefined },
     /** Who gave which rights, and when. */
     accessHistory: { type: [{ _id: false, rights: [String], by: { type: mongoose.Types.ObjectId, ref: "users" }, at: Date }], default: undefined },
+    /** Set when someone else gave this person a new password: who, and when. Logins made before then stop working. */
+    passwordSet: { by: { type: mongoose.Types.ObjectId, ref: "users" }, at: Date },
     /** Invited by email and has not chosen a password yet. */
     invitePending: { type: Boolean, default: undefined },
     /** The events gate staff and agents are assigned to; they work on no others. */

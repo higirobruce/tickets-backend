@@ -26,6 +26,8 @@ export const packageSchema = new mongoose.Schema({
   soldOut: { type: Boolean, default: false },
   /** Maximum tickets for this package; unset means unlimited. */
   capacity: { type: Number },
+  /** How many people one ticket of this package lets in; unset means one. */
+  admits: { type: Number, min: 1, max: 100, validate: { validator: Number.isInteger, message: "admits must be a whole number" } },
   /** Tickets sold or reserved against the capacity. Maintained atomically by services/payments.ts. */
   sold: { type: Number, default: 0 },
 });

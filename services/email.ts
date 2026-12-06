@@ -2,7 +2,7 @@ import { emailModel, EmailStatuses } from "../models/emails";
 import { userModel } from "../models/users";
 import { routeFor } from "./sms/routes";
 import { queueEmail, emailConfigured } from "./outbox";
-import { activatedEmail, inviteEmail, newSignupEmail, paymentRejectedEmail, resetEmail, signupReceivedEmail, ticketEmail, EmailLanguage } from "./emailTemplates";
+import { activatedEmail, inviteEmail, newSignupEmail, passwordChangedEmail, paymentRejectedEmail, resetEmail, signupReceivedEmail, ticketEmail, EmailLanguage } from "./emailTemplates";
 import { ticketKey } from "./ticketCodes";
 import { webUrl } from "./tickets";
 import { msg, requestLanguage } from "./i18n";
@@ -86,6 +86,11 @@ export async function emailPasswordReset(to: string, link: string, phone?: strin
 
 export async function emailInvite(to: string, link: string, language?: string | null) {
   return queue({ kind: "invite", to, ...inviteEmail(emailLanguage(undefined, language), link), sensitive: true });
+}
+
+/** Tells the person an administrator gave them a new password, in their language: the one they last used, else by their phone. */
+export async function emailPasswordChanged(to: string, phone?: string | null, language?: string | null) {
+  return queue({ kind: "password-changed", to, ...passwordChangedEmail(emailLanguage(phone, language), `${webUrl()}/admin`) });
 }
 
 export async function emailAccountActive(to: string, link: string, phone?: string | null, language?: string | null) {

@@ -33,6 +33,10 @@ export const ticketSchema = new mongoose.Schema(
     },
     /** When it was admitted at the gate. Tickets admitted before this was kept have none. */
     consumedAt: Date,
+    /** Tickets that admit several people only: how many have come in so far. Used up once it reaches what the package admits. */
+    admitted: Number,
+    /** Each time people were let in on such a ticket: when, by whom, and how many. */
+    entries: { type: [{ _id: false, at: Date, by: { type: mongoose.Types.ObjectId, ref: "users" }, count: Number }], default: undefined },
     consumedBy:{
       type: mongoose.Types.ObjectId,
       ref: "users",

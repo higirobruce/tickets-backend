@@ -29,6 +29,8 @@ const ROUTES: Record<string, Access> = {
   "PUT /users/staff/:id/events": ["team.manage"],
   "PUT /users/staff/:id/desk": ["team.manage"],
   "PUT /users/staff/:id/profile": ["team.manage"],
+  "POST /users/staff/:id/password": ["team.manage"], // and the right for the kind of account, tested apart
+  "POST /users/:id/password": [],
   "DELETE /users/staff/:id": ["team.manage"],
   "GET /users/:id": [],
   "POST /users/forgot": "public",

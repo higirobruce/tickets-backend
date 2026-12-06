@@ -10,7 +10,8 @@ import eventBadges from "./routeEventBadges";
 import { PRINTABLE, eventDashboard, eventTickets, printableIds, scannedByPackage, withScanned } from "../services/dashboard";
 import { dashboardFor, showsMoney, withoutAmounts } from "../services/redact";
 import { MAX_PRINT_TICKETS, renderTicketSheets, ticketArt } from "../services/ticketSheet";
-import { mergePackages, publicEvent } from "../services/events";
+import { mergePackages, newPackages, publicEvent } from "../services/events";
+import { admitsBelowEntered, entryOf, hasGroups } from "../services/entry";
 import { issueTickets, phoneFromPayload, ticketLink, ticketSms, toInternational } from "../services/tickets";
 import { languageFor, routeFor, phoneCountries } from "../services/sms/routes";
 import { smsSize } from "../services/sms/templates";
@@ -101,11 +102,14 @@ router.post("/:id/check", publicCheckMisses, async (req, res) => {
       res.locals.miss = true;
       return res.send({ result: "invalid" });
     }
+    const { admits, entered } = entryOf(ticket, event);
     res.send({
       result: used ? "used" : "unused",
       ticket: ticketRef(ticket),
       package: ticket.ticketPackage?.title,
       ...(used && ticket.consumedAt && { usedAt: ticket.consumedAt }),
+      // Only tickets that admit several people say how many have come in.
+      ...(admits > 1 && { admits, entered }),
     });
   } catch (err) {
     res.status(500).send({ errorMessage: tr("The ticket could not be checked. Try again") });
@@ -334,7 +338,9 @@ router.get("/:id/attendees.csv", ensureUserAuthorized, async (req, res) => {
   const event = await loadManagedEvent(req, res, "attendees.view");
   if (!event) return;
   const tickets = await ticketModel.find({ event: event._id }).sort({ createdAt: 1, _id: 1 });
-  const rows = [[msg("ticket"), msg("package"), msg("status"), msg("phone"), msg("buyer"), msg("email"), msg("amount"), msg("currency"), msg("purchased_at"), msg("checked_in_at")].map((heading) => tr(heading) as any)];
+  // Two more columns, only for an event with tickets that admit several people; the others export as they always did.
+  const groups = hasGroups(event);
+  const rows = [[msg("ticket"), msg("package"), msg("status"), msg("phone"), msg("buyer"), msg("email"), msg("amount"), msg("currency"), msg("purchased_at"), msg("checked_in_at"), ...(groups ? [msg("admits"), msg("entered")] : [])].map((heading) => tr(heading) as any)];
   for (const t of tickets as any[]) {
     rows.push([
       ticketRef(t),
@@ -347,6 +353,7 @@ router.get("/:id/attendees.csv", ensureUserAuthorized, async (req, res) => {
       t.payment?.currency ?? t.ticketPackage?.currency ?? "",
       t.createdAt ? formatStamp(t.createdAt) : "",
       t.status === "consumed" && t.updatedAt ? formatStamp(t.updatedAt) : "",
+      ...(groups ? (({ admits, entered }) => [admits, entered])(entryOf(t, event)) : []),
     ]);
   }
   const name = `${event.title}`.replace(/[^a-z0-9]+/gi, "-").toLowerCase() || "event";
@@ -405,8 +412,11 @@ router.post("/", ensureUserAuthorized, allow(["events.manage"], "organiser"), as
     const { owner, slug, status, ...fields } = req.body || {};
     const problem = newDatesProblem(fields);
     if (problem) return res.status(400).send({ errorMessage: problem });
+    const made = newPackages(fields.packages);
+    if (made.error) return res.status(400).send({ errorMessage: made.error });
     const doc = {
       ...fields,
+      ...(fields.packages !== undefined && { packages: made.packages }),
       owner: can(req.user, "events.manage") && owner ? owner : req.user!._id,
     };
     res.status(201).send(await createEvent(doc));
@@ -430,6 +440,8 @@ router.put("/:id", ensureUserAuthorized, async (req, res) => {
     waiting = await countNewLimits(event, updates.packages);
     const merged = mergePackages(event.packages as any[], updates.packages);
     if (merged.error) return res.status(400).send({ errorMessage: merged.error });
+    const lowered = await admitsBelowEntered(event._id, merged.packages!);
+    if (lowered) return res.status(400).send({ errorMessage: lowered });
     updates.packages = merged.packages;
   }
   if (req.user!.role === "admin" && req.body?.owner) updates.owner = req.body.owner;

@@ -34,7 +34,7 @@ function addRevenue(into: Revenue, currency: string, amount: number, tickets: nu
 /** Platform-wide numbers plus one row per organiser. */
 router.get("/overview", allow(["organisers.view"]), async (req, res) => {
   const [organisers, eventsCount, [ticketTotals], revenue, perEvent, recentEvents] = await Promise.all([
-    userModel.find({ role: "organiser" }).select("-password -salt -reset").sort({ createdAt: -1 }),
+    userModel.find({ role: "organiser" }).select("-password -salt -reset -passwordSet").sort({ createdAt: -1 }),
     eventModel.countDocuments(),
     ticketModel.aggregate([
       { $group: { _id: null, tickets: { $sum: 1 }, paid: { $sum: isPaid }, complimentary: { $sum: isComplimentary }, consumed: { $sum: isConsumed } } },

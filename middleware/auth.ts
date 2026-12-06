@@ -88,6 +88,7 @@ export function publicUser(user: any) {
   delete plain.salt;
   delete plain.reset;
   delete plain.otp;
+  delete plain.passwordSet;
   delete plain.statusHistory;
   delete plain.accessHistory;
   plain.role = roleOf(plain);
@@ -119,11 +120,16 @@ export async function ensureUserAuthorized(
   // Logins made before stand-ins carry the id itself; they work until they expire.
   const id = databaseId(payload.sub) ?? String(payload.sub);
   const account: any = mongoose.isValidObjectId(id)
-    ? await userModel.findById(id).select("role rights status organiser events allEvents merchants email firstName lastName").lean()
+    ? await userModel.findById(id).select("role rights status organiser events allEvents merchants email firstName lastName passwordSet").lean()
     : null;
   if (!account) return res.status(401).send({ errorMessage: tr("Please log in again") });
   const blocked = await blockedReason(account);
   if (blocked) return res.status(401).send({ errorMessage: tr(BLOCKED_MESSAGES[blocked]), accountBlocked: true });
+  // A password someone else set ends every login made before it. The password a person chooses or changes themselves does not.
+  const setAt = account.passwordSet?.at ? Math.floor(new Date(account.passwordSet.at).getTime() / 1000) : 0;
+  if (setAt && payload.iat !== undefined && payload.iat < setAt) {
+    return res.status(401).send({ errorMessage: tr("Your password was changed. Log in again with the new one."), accountBlocked: true });
+  }
   req.user = {
     _id: id,
     role: roleOf(account),

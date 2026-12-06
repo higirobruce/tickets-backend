@@ -15,6 +15,7 @@ import { ticketKey, ticketQuery } from "../services/ticketCodes";
 import { ownerIsActive } from "../services/accounts";
 import { currentLocale, failureText, msg, tr } from "../services/i18n";
 import { entryRefusal } from "../services/eventTiming";
+import { admitPeople, entryOf, hasGroups, peopleCount } from "../services/entry";
 
 let router = Router();
 
@@ -39,6 +40,8 @@ async function publicTicket(ticket: any) {
     event: ticket.event,
     about: event ? { title: event.title, date: event.date, location: event.location, slug: listed ? event.slug : undefined } : undefined,
     updatedAt: ticket.updatedAt,
+    // Only a ticket that admits several people says how many have come in.
+    ...(({ admits, entered }) => (admits > 1 ? { admits, entered } : {}))(entryOf(ticket, event)),
   };
 }
 
@@ -93,8 +96,14 @@ const consume = async (req: Request, res: Response) => {
   if (!(await mayHandle(req.user!, existing))) {
     return res.status(403).send({ errorMessage: tr("This ticket is not for one of your events") });
   }
-  const closed = entryClosed(existing, existing.event ? await eventModel.findById(existing.event) : null);
+  const event = existing.event ? await eventModel.findById(existing.event) : null;
+  const closed = entryClosed(existing, event);
   if (closed) return res.status(409).send(closed);
+  const { admits } = entryOf(existing, event);
+  if (admits > 1 && existing.status !== Statuses.consumed) {
+    const counted = await admitPeople(existing, admits, 1, req.user!._id);
+    return counted ? res.send(counted) : res.status(409).send({ errorMessage: tr("Ticket already admitted") });
+  }
   const ticket = await ticketModel.findOneAndUpdate(
     { _id: existing._id, status: { $in: [Statuses.pending, Statuses.sold] } },
     { $set: { status: Statuses.consumed, consumedBy: req.user!._id, consumedAt: new Date() } },
@@ -133,9 +142,28 @@ const scan = (admit: boolean) => async (req: Request, res: Response) => {
   }
   const found = existing.event ? await eventModel.findById(existing.event) : null;
   const event = existing.event ? publicEvent(found) : null;
-  if (!admit) return res.send({ ticket: existing, event, admitted: false });
+  const entry = entryOf(existing, found);
+  const group = entry.admits > 1;
+  if (!admit) return res.send({ ticket: existing, event, admitted: false, ...(group && { entry }) });
   const closed = entryClosed(existing, found);
   if (closed) return res.status(409).send({ ...closed, ticket: existing, event, admitted: false });
+
+  // A ticket that admits several people: the scanner says how many come in now. Asked for without a number
+  // (`ask`), it is told what is left and lets the gate choose. An older scanner sends neither and lets one in.
+  if (group && existing.status !== Statuses.consumed) {
+    if (req.body?.people === undefined && req.body?.ask === true) return res.send({ ticket: existing, event, admitted: false, choose: true, entry });
+    const people = req.body?.people === undefined ? 1 : req.body.people;
+    if (!Number.isInteger(people) || people < 1) return res.status(400).send({ errorMessage: tr("Enter how many people to admit"), refusal: "count", ticket: existing, event, entry });
+    if (people > entry.remaining) {
+      return res.status(409).send({ errorMessage: tr("Only {left} left on this ticket", { left: entry.remaining }), refusal: "too-many", ticket: existing, event, entry });
+    }
+    const counted = await admitPeople(existing, entry.admits, people, req.user!._id);
+    if (!counted) {
+      const now = await ticketModel.findById(existing._id);
+      return res.status(409).send({ errorMessage: tr("Ticket already admitted"), refusal: "used", ticket: now, event, entry: now ? entryOf(now, found) : entry, admitted: false });
+    }
+    return res.send({ ticket: counted, event, admitted: true, people, entry: entryOf(counted, found) });
+  }
 
   const ticket = await ticketModel.findOneAndUpdate(
     { _id: existing._id, status: { $in: [Statuses.pending, Statuses.sold] } },
@@ -163,7 +191,9 @@ router.get("/count", ensureUserAuthorized, gateRoles, async (req, res) => {
   const scope = event ? await ticketScope(req.user!, event, "scan") : null;
   if (!scope) return res.status(403).send({ errorMessage: tr(NOT_ASSIGNED) });
   const [total, admitted] = await Promise.all([ticketModel.countDocuments(scope), ticketModel.countDocuments({ ...scope, status: Statuses.consumed })]);
-  res.send({ admitted, total });
+  // For an event with tickets that admit several people the gate counts people too; otherwise it is as it always was.
+  const found = await eventModel.findById(event).select("packages");
+  res.send({ admitted, total, ...(hasGroups(found) && (await peopleCount(scope, found))) });
 });
 
 router.get("/summary", ensureUserAuthorized, listRoles, async (req, res) => {

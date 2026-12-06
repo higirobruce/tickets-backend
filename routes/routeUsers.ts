@@ -11,12 +11,13 @@ import { userModel } from "../models/users";
 import mongoose from "mongoose";
 import crypto from "crypto";
 import { validPassword } from "../services/users";
-import { emailAdminsNewSignup, emailConfigured, emailPasswordReset, emailSignupReceived, validEmail } from "../services/email";
+import { emailAdminsNewSignup, emailConfigured, emailPasswordChanged, emailPasswordReset, emailSignupReceived, validEmail } from "../services/email";
 import sendMessage from "../services/sms";
 import { webUrl } from "../services/tickets";
 import { AccountStatus, BLOCKED_MESSAGES, accountPhone, blockedReason, statusOf, textOf } from "../services/accounts";
 import { TEAM_ROLES, assignableEvents, mayManage } from "../services/team";
 import { agentAssignment } from "../services/merchantProfiles";
+import { readNewPassword, setPasswordFor } from "../services/passwords";
 
 const RESET_TTL_MS = 60 * 60 * 1000;
 const CODE_TTL_MS = 15 * 60 * 1000;
@@ -222,6 +223,35 @@ router.put("/staff/:id/profile", ensureUserAuthorized, allow(["team.manage"], "o
     throw err;
   }
   res.send({ ...publicUser(member), status: statusOf(member) });
+});
+
+/**
+ * Gives someone a new password that the admin then passes on: chosen by them, or made by the server and
+ * shown once, here. Their other logins end, and they are emailed that it changed, without the password.
+ */
+async function giveNewPassword(req: Request, res: Response, account: any) {
+  const chosen = readNewPassword(req.body);
+  if ("error" in chosen) return res.status(400).send({ errorMessage: tr(chosen.error) });
+  await setPasswordFor(account, req.user!._id, chosen.password);
+  void emailPasswordChanged(account.email, accountPhone(account), account.language);
+  res.set("Cache-Control", "no-store");
+  res.send(chosen.made ? { password: chosen.password } : { ok: true });
+}
+
+/** A team member's password, by whoever may manage that kind of account. */
+router.post("/staff/:id/password", ensureUserAuthorized, allow(["team.manage"], "organiser"), async (req, res) => {
+  const member = await teamMember(req);
+  if (!member) return res.status(404).send({ errorMessage: tr("Staff account not found") });
+  if (!mayManageKind(req, res, member.role!)) return;
+  await giveNewPassword(req, res, member);
+});
+
+/** An organiser's or a platform user's password: full admins only, and never another admin's. */
+router.post("/:id/password", ensureUserAuthorized, requireRole("admin"), async (req, res) => {
+  const id = String(req.params.id);
+  const account = mongoose.Types.ObjectId.isValid(id) ? await userModel.findOne({ _id: id, role: { $in: ["organiser", "platform"] } }) : null;
+  if (!account) return res.status(404).send({ errorMessage: tr("User not found") });
+  await giveNewPassword(req, res, account);
 });
 
 router.delete("/staff/:id", ensureUserAuthorized, allow(["team.manage"], "organiser"), async (req, res) => {
