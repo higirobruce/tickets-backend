@@ -3,6 +3,7 @@ import { ticketModel } from "../models/tickets";
 import { Statuses } from "../models/events";
 import { PageQuery, contains, digitsOf, pageOf, searchText } from "./paging";
 import { isComplimentary, isPaid, paidAmount, paidCurrency, revenueByCurrency } from "./reporting";
+import { admitsOf, hasGroups } from "./entry";
 
 const isConsumed = { $cond: [{ $eq: ["$status", Statuses.consumed] }, 1, 0] };
 
@@ -15,9 +16,44 @@ export interface PackageFigures {
   complimentary: number;
   revenue: number;
   consumed: number;
+  /** Only for an event with a package that admits several people: the people its tickets admit, and how many are in. */
+  seats?: number;
+  entered?: number;
 }
 
-export async function eventDashboard(eventId: any) {
+/**
+ * For an event with tickets that admit several people, the people in and the people the tickets admit, in all
+ * and for each package row (title and currency, as the rows are). A table counts as every one of its seats.
+ */
+async function peopleFigures(match: any, event: any) {
+  const rows: { _id: { id: unknown; title?: string; currency: string }; tickets: number; used: number; partial: number }[] = await ticketModel.aggregate([
+    { $match: match },
+    {
+      $group: {
+        _id: { id: "$ticketPackage._id", title: "$ticketPackage.title", currency: paidCurrency },
+        tickets: { $sum: 1 },
+        used: { $sum: isConsumed },
+        partial: { $sum: { $cond: [{ $eq: ["$status", Statuses.consumed] }, 0, { $ifNull: ["$admitted", 0] }] } },
+      },
+    },
+  ]);
+  const byRow = new Map<string, { seats: number; entered: number }>();
+  let seats = 0;
+  let entered = 0;
+  for (const row of rows) {
+    const admits = admitsOf({ ticketPackage: { _id: row._id.id } }, event);
+    const rowSeats = row.tickets * admits;
+    const rowEntered = row.used * admits + Math.min(row.partial, (row.tickets - row.used) * admits);
+    const key = `${row._id.title ?? "Unspecified"}\u0000${row._id.currency}`;
+    const was = byRow.get(key) || { seats: 0, entered: 0 };
+    byRow.set(key, { seats: was.seats + rowSeats, entered: was.entered + rowEntered });
+    seats += rowSeats;
+    entered += rowEntered;
+  }
+  return { seats, entered, byRow };
+}
+
+export async function eventDashboard(eventId: any, event?: any) {
   const match = { event: new mongoose.Types.ObjectId(String(eventId)) };
 
   const [[totals], revenue] = await Promise.all([
@@ -63,6 +99,11 @@ export async function eventDashboard(eventId: any) {
     .select(TICKET_FIELDS);
 
   const t = totals || { tickets: 0, paid: 0, complimentary: 0, consumed: 0 };
+  // Counted in people as well for an event with group tickets; any other event's figures are exactly as before.
+  const people = hasGroups(event) ? await peopleFigures(match, event) : null;
+  const rows = people
+    ? byPackage.map((row) => ({ ...row, ...(people.byRow.get(`${row.title}\u0000${row.currency}`) || { seats: 0, entered: 0 }) }))
+    : byPackage;
   return {
     totals: {
       tickets: t.tickets,
@@ -71,8 +112,9 @@ export async function eventDashboard(eventId: any) {
       revenue,
       consumed: t.consumed,
       pending: t.tickets - t.consumed,
+      ...(people && { seats: people.seats, entered: people.entered }),
     },
-    byPackage,
+    byPackage: rows,
     recent,
   };
 }

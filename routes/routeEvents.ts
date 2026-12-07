@@ -135,7 +135,7 @@ router.get("/:id/dashboard", ensureUserAuthorized, async (req, res) => {
   const event = await loadManagedEvent(req, res, "events.view");
   if (!event) return;
   try {
-    res.send({ event: marked(event, await inactiveOwners()), ...dashboardFor(req.user!, await eventDashboard(event._id)) });
+    res.send({ event: marked(event, await inactiveOwners()), ...dashboardFor(req.user!, await eventDashboard(event._id, event)) });
   } catch (err) {
     res.status(500).send({ errorMessage: failureText(err) });
   }

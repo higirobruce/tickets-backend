@@ -247,6 +247,35 @@ describe("at the gate, a ticket that admits several people", () => {
   });
 });
 
+describe("the organiser's dashboard", () => {
+  const dashboard = (owner: any, event: any) => api().get(`/events/${event._id}/dashboard`).set(bearer(owner.token));
+
+  it("counts people as well as tickets for an event with a group package", async () => {
+    const { owner, event, scan, table, single, give } = await seed(4);
+    const [second] = await give(1);
+    await scan(single.code);
+    await scan(table.code, { people: 3 });
+    await scan(second.code, { people: 4 });
+    const { totals, byPackage } = (await dashboard(owner, event)).body;
+    // Tickets as they were: three of them, two used up.
+    expect(totals).toMatchObject({ tickets: 3, consumed: 2, pending: 1 });
+    // People: one single, three of a table's four, a whole table.
+    expect(totals).toMatchObject({ entered: 1 + 3 + 4, seats: 1 + 4 + 4 });
+    expect(byPackage.find((r: any) => r.title === "Regular")).toMatchObject({ entered: 1, seats: 1 });
+    expect(byPackage.find((r: any) => r.title === "Table")).toMatchObject({ entered: 7, seats: 8 });
+  });
+
+  it("is unchanged for an event with no group package", async () => {
+    const { owner, event, scan, single } = await seed(null);
+    await scan(single.code);
+    const { totals, byPackage } = (await dashboard(owner, event)).body;
+    expect(totals).toMatchObject({ tickets: 2, consumed: 1, pending: 1 });
+    expect(totals).not.toHaveProperty("seats");
+    expect(totals).not.toHaveProperty("entered");
+    for (const row of byPackage) expect(row).not.toHaveProperty("seats");
+  });
+});
+
 describe("what everyone else sees of such a ticket", () => {
   it("the public check says it is still good while people are left, and how many came in", async () => {
     const { table, scan, check } = await seed(4);
