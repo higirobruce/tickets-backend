@@ -92,6 +92,8 @@ const ROUTES: Record<string, Access> = {
   "GET /tickets/scan/:code": ["scan"],
   "POST /tickets/scan/:code": ["scan"],
   "GET /tickets/count": ["scan"],
+  "GET /tickets/gate-pack": ["scan"],
+  "POST /tickets/gate-sync": ["scan"],
   "GET /tickets/summary": [],
   "GET /tickets/:key": "public",
 
@@ -177,13 +179,14 @@ function call(key: string, event: any, token: string) {
   const url = template
     .replace("/events/:id", `/events/${event._id}`)
     .replace("/tickets/count", `/tickets/count?event=${event._id}`)
+    .replace("/tickets/gate-pack", `/tickets/gate-pack?event=${event._id}`)
     .replace(":key", "99999999")
     .replace(":code", "99999999")
     .replace(/:(id|badgeId|refId)/g, FAKE);
   const req = (api() as any)[method.toLowerCase()](url).set(bearer(token));
   if (method === "GET" || method === "DELETE" || url === "/uploads/posters") return req;
   // The desk refuses a sale for no event, which would look the same as having no right.
-  return req.send(url === "/agent/register" ? { eventId: event._id } : url === "/admin/users/" + FAKE + "/status" ? { status: "active" } : {});
+  return req.send(url === "/agent/register" ? { eventId: event._id } : url === "/tickets/gate-sync" ? { event: event._id, admissions: [{ sid: "x".repeat(20), code: "ZZZZ9999" }] } : url === "/admin/users/" + FAKE + "/status" ? { status: "active" } : {});
 }
 
 const guarded = Object.entries(ROUTES).filter((entry): entry is [string, Right[]] => Array.isArray(entry[1]));

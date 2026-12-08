@@ -36,3 +36,9 @@ export function ticketQuery(typed: string) {
   if (/^\d{1,15}$/.test(text)) return { number: Number(text), code: { $exists: false } };
   return CODE.test(text) ? { code: text } : null;
 }
+
+/** Accepts what the gate types, or the full link encoded in the QR code. */
+export function keyFromScan(text: string) {
+  const link = text.match(/\/tickets\/(?:(?:validate|show|byNumber)\/)?([^/?#]+)/);
+  return link ? link[1] : text.trim();
+}

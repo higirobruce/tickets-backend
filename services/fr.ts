@@ -14,6 +14,7 @@ const lines: Record<string, string> = {
   "\"{title}\" can admit from 1 to {max} people per ticket": "« {title} » peut admettre de 1 à {max} personnes par billet",
   "\"{title}\" has tickets with more people already admitted than that": "« {title} » a des billets pour lesquels plus de personnes sont déjà entrées",
   "Only {left} left on this ticket": "Il n'en reste que {left} sur ce billet",
+  "Send between 1 and {max} admissions at a time": "Envoyez entre 1 et {max} entrées à la fois",
   "Enter how many people to admit": "Indiquez combien de personnes admettre",
   "Your password was changed. Log in again with the new one.": "Votre mot de passe a été changé. Reconnectez-vous avec le nouveau.",
   "Password can be up to 128 characters": "Le mot de passe peut contenir jusqu'à 128 caractères",

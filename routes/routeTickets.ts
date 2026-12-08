@@ -11,11 +11,12 @@ import { eventModel } from "../models/events";
 import { publicEvent } from "../services/events";
 import { paidAmount, paidCurrency } from "../services/reporting";
 import { formatDateTime } from "../services/format";
-import { ticketKey, ticketQuery } from "../services/ticketCodes";
+import { keyFromScan, ticketKey, ticketQuery } from "../services/ticketCodes";
 import { ownerIsActive } from "../services/accounts";
 import { currentLocale, failureText, msg, tr } from "../services/i18n";
 import { entryRefusal } from "../services/eventTiming";
 import { admitPeople, entryOf, hasGroups, peopleCount } from "../services/entry";
+import { gatePack, MAX_SYNC, syncAdmissions } from "../services/gate";
 
 let router = Router();
 
@@ -115,12 +116,6 @@ const consume = async (req: Request, res: Response) => {
 router.get("/consume/:key", ensureUserAuthorized, gateRoles, gateTicketMisses, consume);
 router.post("/consume/:key", ensureUserAuthorized, gateRoles, gateTicketMisses, consume);
 
-/** Accepts what the gate types, or the full link encoded in the QR code. */
-function keyFromScan(text: string) {
-  const link = text.match(/\/tickets\/(?:(?:validate|show|byNumber)\/)?([^/?#]+)/);
-  return link ? link[1] : text.trim();
-}
-
 /**
  * Gate scanning. GET looks a ticket up; POST admits it. Both answer with the ticket and its event.
  * With `?event=` the scanner says which event this gate is for, and a ticket for any other is refused.
@@ -194,6 +189,31 @@ router.get("/count", ensureUserAuthorized, gateRoles, async (req, res) => {
   // For an event with tickets that admit several people the gate counts people too; otherwise it is as it always was.
   const found = await eventModel.findById(event).select("packages");
   res.send({ admitted, total, ...(hasGroups(found) && (await peopleCount(scope, found))) });
+});
+
+/**
+ * For a gate that may lose its connection: the event and its tickets to keep on the phone. `since` is the `at`
+ * of an earlier pack, and only what changed after it comes back.
+ */
+router.get("/gate-pack", ensureUserAuthorized, gateRoles, async (req, res) => {
+  const event = typeof req.query.event === "string" ? req.query.event : undefined;
+  if (!event || !(await ticketScope(req.user!, event, "scan"))) return res.status(403).send({ errorMessage: tr(NOT_ASSIGNED) });
+  const since = typeof req.query.since === "string" && req.query.since ? new Date(req.query.since) : undefined;
+  if (since && isNaN(since.getTime())) return res.status(400).send({ errorMessage: tr("Check the event's dates") });
+  const pack = await gatePack(event, since);
+  if (!pack) return res.status(404).send({ errorMessage: tr("Event not found") });
+  res.send(pack);
+});
+
+const SEND_FEWER = msg("Send between 1 and {max} admissions at a time");
+
+/** The admissions a gate made while it was offline. Each is decided by the rules of a scan, and only once. */
+router.post("/gate-sync", ensureUserAuthorized, gateRoles, async (req, res) => {
+  const event = typeof req.body?.event === "string" ? req.body.event : undefined;
+  if (!event || !(await ticketScope(req.user!, event, "scan"))) return res.status(403).send({ errorMessage: tr(NOT_ASSIGNED) });
+  const items = req.body?.admissions;
+  if (!Array.isArray(items) || items.length < 1 || items.length > MAX_SYNC) return res.status(400).send({ errorMessage: tr(SEND_FEWER, { max: MAX_SYNC }) });
+  res.send({ results: await syncAdmissions(req.user!, event, items), at: new Date().toISOString() });
 });
 
 router.get("/summary", ensureUserAuthorized, listRoles, async (req, res) => {

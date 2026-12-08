@@ -42,9 +42,10 @@ export const hasGroups = (event: any) => (event?.packages || []).some((p: any) =
 /**
  * Lets `people` in on a ticket that admits several. The check against what is left and the count happen in
  * one step, so two gates scanning at once cannot let in more than the ticket admits. Null when it was
- * already used up, or when fewer than `people` were left.
+ * already used up, or when fewer than `people` were left. `at` is when they came in, which a gate that
+ * was offline reports later.
  */
-export async function admitPeople(ticket: any, admits: number, people: number, by: string) {
+export async function admitPeople(ticket: any, admits: number, people: number, by: string, at: Date = new Date()) {
   const who = new mongoose.Types.ObjectId(by);
   const counted = await ticketModel.findOneAndUpdate(
     {
@@ -52,14 +53,14 @@ export async function admitPeople(ticket: any, admits: number, people: number, b
       status: { $in: [Statuses.pending, Statuses.sold] },
       $expr: { $lte: [{ $add: [{ $ifNull: ["$admitted", 0] }, people] }, admits] },
     },
-    { $inc: { admitted: people }, $push: { entries: { at: new Date(), by: who, count: people } } },
+    { $inc: { admitted: people }, $push: { entries: { at, by: who, count: people } } },
     { new: true }
   );
   if (!counted) return null;
   if ((counted.admitted ?? 0) >= admits) {
     await ticketModel.updateOne(
       { _id: ticket._id, status: { $in: [Statuses.pending, Statuses.sold] } },
-      { $set: { status: Statuses.consumed, consumedBy: who, consumedAt: new Date() } }
+      { $set: { status: Statuses.consumed, consumedBy: who, consumedAt: at } }
     );
   }
   return ticketModel.findById(ticket._id);
