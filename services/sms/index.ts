@@ -2,7 +2,7 @@ import { routeFor } from "./routes";
 import { recordSend } from "../smsReports";
 import type { SendResult } from "./result";
 
-export { smsRoutes, phoneCountries, routeFor, languageFor, resetSmsRoutes } from "./routes";
+export { smsRoutes, phoneCountries, hasRoute, routeFor, languageFor, resetSmsRoutes } from "./routes";
 export type { Language, SmsRoute } from "./routes";
 
 /**

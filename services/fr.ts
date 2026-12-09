@@ -142,7 +142,7 @@ const lines: Record<string, string> = {
   "8-digit Lumicash number after +257": "Numéro Lumicash à 8 chiffres après +257",
   "9-digit MTN number after +250, starting with 7": "Numéro MTN à 9 chiffres après +250, commençant par 7",
   "9 digits starting with 7": "9 chiffres commençant par 7",
-  "6 to 12 digits": "6 à 12 chiffres",
+  "6 to 12 digits, not starting with 0": "6 à 12 chiffres, sans 0 au début",
   "Choose the merchant code that was paid": "Choisissez le code marchand qui a été payé",
   "Enter the transaction ID from your payment message": "Saisissez l'ID de transaction indiqué dans votre message de paiement",
   "This transaction ID has already been used": "Cet ID de transaction a déjà été utilisé",

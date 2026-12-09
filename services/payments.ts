@@ -13,7 +13,7 @@ import { closedReason } from "./eventTiming";
 import { normaliseTransactionId } from "./merchant";
 import { paidMerchant } from "./merchantProfiles";
 import { emailConfigured, maskedEmail, validEmail } from "./email";
-import { routeFor, smsRoutes } from "./sms/routes";
+import { hasRoute, routeFor } from "./sms/routes";
 import { isMobileIn, mobileHint } from "./sms/countries";
 import { msg, requestLanguage, tr } from "./i18n";
 
@@ -389,7 +389,7 @@ export async function startPayment(r: StartRequest): Promise<{ code: number; bod
       if (!new RegExp(provider.phone.pattern).test(r.ticketPhone)) return badRequest(tr("Number for the tickets: {hint}", { hint: tr(provider.phone.hint) }));
     } else {
       // Another country: only one we can text, and only a mobile number of that country.
-      if (!smsRoutes().some((route) => route.countryCode === country)) return badRequest(tr("We cannot send tickets by SMS to +{country} numbers yet", { country }));
+      if (!hasRoute(country)) return badRequest(tr("We cannot send tickets by SMS to +{country} numbers yet", { country }));
       if (!isMobileIn(country, r.ticketPhone)) return badRequest(tr("Number for the tickets (+{country}): {hint}", { country, hint: tr(mobileHint(country)) }));
     }
     const other = country + r.ticketPhone;
