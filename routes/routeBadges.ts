@@ -1,6 +1,6 @@
 import { Router, Request, Response } from "express";
 import mongoose from "mongoose";
-import { AuthUser, allow, ensureUserAuthorized } from "../middleware/auth";
+import { AuthUser, allowOwn, ensureUserAuthorized } from "../middleware/auth";
 import type { Right } from "../services/rights";
 import { gateBadgeMisses, publicBadgeMisses } from "../middleware/ticketLimits";
 import { badgeModel, badgeScanModel } from "../models/badges";
@@ -12,7 +12,7 @@ import { formatDateTime } from "../services/format";
 import { currentLanguage, currentLocale, msg, tr } from "../services/i18n";
 
 const router = Router();
-const gateRoles = allow(["scan"], "organiser", "staff");
+const gateRoles = allowOwn(["scan"], "organiser", "staff");
 const NOT_ASSIGNED = msg("You are not assigned to this event");
 
 async function mayHandle(user: AuthUser, eventId: unknown, ...rights: Right[]) {
@@ -84,7 +84,7 @@ router.post("/scan", ensureUserAuthorized, gateRoles, gateBadgeMisses, async (re
 });
 
 /** A person's picture for the gate and the organiser: logged in, and only for an event they work on. */
-router.get("/:id/photo", ensureUserAuthorized, allow(["scan", "events.manage"], "organiser", "staff"), async (req, res) => {
+router.get("/:id/photo", ensureUserAuthorized, allowOwn(["scan", "events.manage"], "organiser", "staff"), async (req, res) => {
   const id = String(req.params.id);
   const badge: any = mongoose.Types.ObjectId.isValid(id) ? await badgeModel.findById(id).select("photo event") : null;
   if (!badge?.photo) return res.status(404).send({ errorMessage: tr("No picture") });

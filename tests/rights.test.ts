@@ -3,7 +3,7 @@ import path from "path";
 import { describe, it, expect, vi } from "vitest";
 import { userModel } from "../models/users";
 import { ticketModel } from "../models/tickets";
-import { RIGHTS, Right, normaliseRights } from "../services/rights";
+import { MEMBER_RIGHTS, RIGHTS, Right, normaliseRights } from "../services/rights";
 import { generateSalt, hashPassword } from "../services/users";
 import { api, registerAndLogin, registerOrganiser, eventBody, dbId, openGates, seedDesk } from "./helpers";
 import { mailbox } from "./mailbox";
@@ -20,7 +20,7 @@ const FAKE = "0123456789abcdef01234567";
  * login; "self" is open to anyone logged in; an empty list is for full admins only. A route that is not
  * listed here fails the first test below, so a new one cannot be added without deciding this.
  */
-type Access = "public" | "self" | Right[];
+type Access = "public" | "self" | "organiser" | Right[];
 const ROUTES: Record<string, Access> = {
   "GET /users": [],
   "GET /users/me": "self",
@@ -120,6 +120,14 @@ const ROUTES: Record<string, Access> = {
   "PUT /admin/platform-users/:id": [],
   "POST /admin/platform-users/:id/invite": [],
 
+  // An organiser's own people: for organisers alone, not for admins or platform users (tests/organiser-users.test.ts).
+  "GET /organiser/users": "organiser",
+  "POST /organiser/users": "organiser",
+  "PUT /organiser/users/:id": "organiser",
+  "PUT /organiser/users/:id/status": "organiser",
+  "POST /organiser/users/:id/invite": "organiser",
+  "DELETE /organiser/users/:id": "organiser",
+
   "GET /agent/desk": ["desk"],
   "GET /agent/payments": ["desk"],
   "POST /agent/payments/:refId/approve": ["desk"],
@@ -138,7 +146,7 @@ function declared() {
   const mounts: Record<string, string> = {
     routeUsers: "/users", routeEvents: "/events", routeEventBadges: "/events/:id", routePayments: "/payments",
     routeTickets: "/tickets", routeAdmin: "/admin", routeMerchants: "/admin", routePlatformUsers: "/admin/platform-users",
-    routeAgent: "/agent", routeSms: "/sms", routeBadges: "/badges", routeUploads: "/uploads",
+    routeAgent: "/agent", routeSms: "/sms", routeBadges: "/badges", routeUploads: "/uploads", routeOrganiserUsers: "/organiser/users",
   };
   const dir = path.join(__dirname, "..", "routes");
   const found: string[] = [];
@@ -412,4 +420,75 @@ describe("adding a platform user", () => {
       mail.off();
     }
   });
+});
+
+/**
+ * An organiser's own people hold only what the organiser gave them, and only for that organiser's events. Which
+ * routes a member may ever reach: nothing that is platform-wide.
+ */
+const platformWide = (key: string) =>
+  /^\w+ \/(admin|agent)\b/.test(key) ||
+  ["GET /users", "GET /users/:id", "POST /users", "POST /users/:id/password", "PUT /users/staff/:id/desk", "GET /tickets", "GET /tickets/summary"].includes(key);
+
+async function memberOf(organiser: { user: any }, rights: Right[], email = "worker@example.com") {
+  const salt = generateSalt();
+  await userModel.create({ firstName: "Wale", email, role: "member", organiser: dbId(organiser.user._id), rights, status: "active", salt, password: hashPassword(PASSWORD, salt) });
+  const res = await api().post("/users/login").send({ username: email, password: PASSWORD });
+  return { token: res.body.token as string, user: res.body.user, set: (next: Right[]) => userModel.updateOne({ email }, { $set: { rights: next } }) };
+}
+
+describe("an organiser's member gets what was given, on that organiser's events only", () => {
+  it("with no rights, is refused by every route that is not public or their own", async () => {
+    const { organiser, event } = await world();
+    const member = await memberOf(organiser, []);
+    const open: string[] = [];
+    for (const [key] of guarded) {
+      const { status } = await call(key, event, member.token);
+      if (status !== 403) open.push(`${key} -> ${status}`);
+    }
+    expect(open).toEqual([]);
+  }, 120000);
+
+  it("with each right alone, opens exactly the routes that right covers, never a platform-wide one", async () => {
+    const { organiser, event } = await world();
+    const member = await memberOf(organiser, []);
+    const wrong: string[] = [];
+    for (const right of MEMBER_RIGHTS) {
+      const held = normaliseRights([right], MEMBER_RIGHTS)!;
+      await member.set(held);
+      for (const [key, rights] of guarded) {
+        if (key === "POST /users/staff") continue; // takes two rights
+        const { status } = await call(key, event, member.token);
+        const expected = !platformWide(key) && rights.some((r) => held.includes(r) && MEMBER_RIGHTS.includes(r));
+        if ((status !== 403) !== expected) wrong.push(`${right}: ${key} -> ${status}, expected ${expected ? "open" : "refused"}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  }, 240000);
+
+  it("holds no right an organiser cannot give, whatever the database says", async () => {
+    const { organiser, event } = await world();
+    const member = await memberOf(organiser, ["organisers.view", "payments.view", "merchants.view", "desk", "events.view"] as Right[]);
+    const opened: string[] = [];
+    for (const [key] of guarded) {
+      if (key === "POST /users/staff") continue;
+      const { status } = await call(key, event, member.token);
+      if (status !== 403 && platformWide(key)) opened.push(key);
+    }
+    expect(opened).toEqual([]);
+  }, 120000);
+
+  it("is refused every request about another organiser's event, whatever rights they hold", async () => {
+    const { event } = await world();
+    const other = await registerOrganiser("two@example.com", "Two");
+    const member = await memberOf(other, [...MEMBER_RIGHTS]);
+    const open: string[] = [];
+    for (const [key] of guarded) {
+      if (!/\/events\/:id|\/tickets\/(count|gate-pack|gate-sync)/.test(key)) continue;
+      const { status } = await call(key, event, member.token);
+      if (status !== 403) open.push(`${key} -> ${status}`);
+    }
+    expect(open).toEqual([]);
+    expect((await api().get("/events/mine").set(bearer(member.token))).body).toEqual([]);
+  }, 120000);
 });

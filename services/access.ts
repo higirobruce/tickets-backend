@@ -1,18 +1,28 @@
 import mongoose from "mongoose";
 import { AuthUser } from "../middleware/auth";
 import { eventModel } from "../models/events";
-import { Right, can, canAny } from "./rights";
+import { Right, can, canAny, holds } from "./rights";
 
 /** Full admins work across every event, and so does a platform user holding one of the rights asked for. */
 export function seesEveryEvent(user: AuthUser, ...rights: Right[]) {
   return user.role === "admin" || canAny(user, ...rights);
 }
 
-/** An organiser may do anything with their own events; a platform user needs the right for what they are doing. */
+/** The organiser whose events this account works on: an organiser's own id, a member's organiser. Nobody else has one. */
+export function ownerOf(user: AuthUser) {
+  return user.role === "organiser" ? user._id : user.role === "member" ? user.organiser : undefined;
+}
+
+/**
+ * An organiser may do anything with their own events; a platform user needs the right for what they are doing,
+ * and so does an organiser's member, who is held to that organiser's events.
+ */
 export function canManageEvent(user: AuthUser, event: { owner?: any } | null, right: Right) {
   if (!event) return false;
   if (can(user, right)) return true;
-  return user.role === "organiser" && String(event.owner || "") === user._id;
+  const owner = ownerOf(user);
+  if (!owner || String(event.owner || "") !== owner) return false;
+  return user.role === "organiser" || holds(user, right);
 }
 
 /**
@@ -22,7 +32,11 @@ export function canManageEvent(user: AuthUser, event: { owner?: any } | null, ri
  */
 export async function workableEventIds(user: AuthUser) {
   let filter: Record<string, unknown>;
-  if (user.role === "organiser") filter = { owner: user._id };
+  if (user.role === "organiser" || user.role === "member") {
+    const owner = ownerOf(user);
+    if (!owner) return [];
+    filter = { owner };
+  }
   else if (user.allEvents && (user.role === "staff" || user.role === "agent")) filter = user.organiser ? { owner: user.organiser } : {};
   else if (user.events?.length) filter = { _id: { $in: user.events }, ...(user.organiser ? { owner: user.organiser } : {}) };
   else return [];

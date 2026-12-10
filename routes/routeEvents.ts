@@ -1,10 +1,10 @@
 import { Router, Request, Response } from "express";
 import mongoose from "mongoose";
-import { allow, ensureUserAuthorized } from "../middleware/auth";
+import { allowOwn, ensureUserAuthorized } from "../middleware/auth";
 import { can } from "../services/rights";
 import { createEvent, findEvent, getAllEvents } from "../controllers/controllerEvents";
 import { eventModel } from "../models/events";
-import { seesEveryEvent, workableEventIds } from "../services/access";
+import { ownerOf, seesEveryEvent, workableEventIds } from "../services/access";
 import { loadManagedEvent } from "../services/managedEvent";
 import eventBadges from "./routeEventBadges";
 import { PRINTABLE, eventDashboard, eventTickets, printableIds, scannedByPackage, withScanned } from "../services/dashboard";
@@ -54,8 +54,8 @@ router.get("/", async (req, res) => {
  * Events the caller manages: their own for organisers, everything for admins and for platform users whose
  * screens list events. Packages carry `scanned`.
  */
-router.get("/mine", ensureUserAuthorized, allow(["events.view", "team.view", "payments.view"], "organiser", "staff", "agent"), async (req, res) => {
-  const filter = seesEveryEvent(req.user!, "events.view", "team.view", "payments.view") ? {} : { owner: req.user!._id };
+router.get("/mine", ensureUserAuthorized, allowOwn(["events.view", "team.view", "payments.view"], "organiser", "staff", "agent"), async (req, res) => {
+  const filter = seesEveryEvent(req.user!, "events.view", "team.view", "payments.view") ? {} : { owner: ownerOf(req.user!) };
   const [events, hidden] = await Promise.all([eventModel.find(filter).sort({ date: -1 }), inactiveOwners()]);
   // Each package also says how many of its tickets were scanned at the gate.
   const scanned = await scannedByPackage(events.map((e) => e._id));
@@ -63,7 +63,7 @@ router.get("/mine", ensureUserAuthorized, allow(["events.view", "team.view", "pa
 });
 
 /** The events the caller works on: for gate staff and agents, the ones assigned to them. */
-router.get("/assigned", ensureUserAuthorized, allow(["scan", "desk"], "organiser", "staff", "agent"), async (req, res) => {
+router.get("/assigned", ensureUserAuthorized, allowOwn(["scan", "desk"], "organiser", "staff", "agent"), async (req, res) => {
   const filter = seesEveryEvent(req.user!, "scan", "desk") ? {} : { _id: { $in: await workableEventIds(req.user!) } };
   const [events, hidden] = await Promise.all([eventModel.find(filter).sort({ date: 1 }), inactiveOwners()]);
   res.send(events.map((event) => marked(event, hidden)));
@@ -406,7 +406,7 @@ router.post("/:id/status", ensureUserAuthorized, async (req, res) => {
   }
 });
 
-router.post("/", ensureUserAuthorized, allow(["events.manage"], "organiser"), async (req, res) => {
+router.post("/", ensureUserAuthorized, allowOwn(["events.manage"], "organiser"), async (req, res) => {
   try {
     // The slug comes from the title, and a new event is simply scheduled.
     const { owner, slug, status, ...fields } = req.body || {};
@@ -417,7 +417,7 @@ router.post("/", ensureUserAuthorized, allow(["events.manage"], "organiser"), as
     const doc = {
       ...fields,
       ...(fields.packages !== undefined && { packages: made.packages }),
-      owner: can(req.user, "events.manage") && owner ? owner : req.user!._id,
+      owner: can(req.user, "events.manage") && owner ? owner : (ownerOf(req.user!) ?? req.user!._id), // a member's events are their organiser's
     };
     res.status(201).send(await createEvent(doc));
   } catch (err) {

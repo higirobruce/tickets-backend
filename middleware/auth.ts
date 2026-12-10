@@ -5,18 +5,21 @@ import { databaseId, publicId } from "../services/publicIds";
 import { userModel } from "../models/users";
 import { BLOCKED_MESSAGES, blockedReason } from "../services/accounts";
 import { tr } from "../services/i18n";
-import { Right, canAny } from "../services/rights";
+import { Right, canAny, holdsAny, memberRights } from "../services/rights";
 
-/** "admin" is a full admin. A "platform" user works for the platform too, with only the rights given. */
-export type Role = "admin" | "platform" | "organiser" | "staff" | "agent";
-export const ROLES: Role[] = ["admin", "platform", "organiser", "staff", "agent"];
+/**
+ * "admin" is a full admin. A "platform" user works for the platform too, with only the rights given. A "member"
+ * works for one organiser, on that organiser's events, with only the rights the organiser gave.
+ */
+export type Role = "admin" | "platform" | "member" | "organiser" | "staff" | "agent";
+export const ROLES: Role[] = ["admin", "platform", "member", "organiser", "staff", "agent"];
 
 export interface AuthUser {
   _id: string;
   role: Role;
-  /** A platform user's rights (services/rights). */
+  /** A platform user's or a member's rights (services/rights). */
   rights?: string[];
-  /** Set for gate staff that belong to one organiser. */
+  /** Set for gate staff and members, who belong to one organiser. */
   organiser?: string;
   /** The events gate staff and agents are assigned to. */
   events?: string[];
@@ -130,10 +133,12 @@ export async function ensureUserAuthorized(
   if (setAt && payload.iat !== undefined && payload.iat < setAt) {
     return res.status(401).send({ errorMessage: tr("Your password was changed. Log in again with the new one."), accountBlocked: true });
   }
+  const role = roleOf(account);
   req.user = {
     _id: id,
-    role: roleOf(account),
-    rights: (account.rights || []).map(String),
+    role,
+    // A member holds no more than an organiser can give, whatever the database says.
+    rights: role === "member" ? memberRights(account.rights) : (account.rights || []).map(String),
     organiser: account.organiser ? String(account.organiser) : undefined,
     events: (account.events || []).map(String),
     allEvents: Boolean(account.allEvents),
@@ -160,4 +165,14 @@ export function allow(rights: Right[], ...roles: Role[]) {
     if (user && (user.role === "admin" || roles.includes(user.role) || canAny(user, ...rights))) return next();
     res.status(403).send({ errorMessage: tr("You do not have access to this") });
   };
+}
+
+/**
+ * As `allow`, and also an organiser's member holding one of `rights`. Only for requests the route then limits to
+ * that organiser's own events and people: a member must never reach what is platform-wide.
+ */
+export function allowOwn(rights: Right[], ...roles: Role[]) {
+  const platformWide = allow(rights, ...roles);
+  return (req: Request, res: Response, next: NextFunction) =>
+    holdsAny(req.user, ...rights) ? next() : platformWide(req, res, next);
 }

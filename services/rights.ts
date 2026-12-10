@@ -39,9 +39,26 @@ const NEEDS: Partial<Record<Right, Right[]>> = {
   messages: ["events.view"],
 };
 
-/** The rights as sent, with what they need, in their usual order. Null when the list holds anything else. */
-export function normaliseRights(value: unknown): Right[] | null {
-  if (!Array.isArray(value) || !value.every((r) => (RIGHTS as readonly unknown[]).includes(r))) return null;
+/**
+ * What an organiser can give their own people: about their own events only. Organisers, merchants and the
+ * merchant desk are the platform's.
+ */
+export const MEMBER_RIGHTS: readonly Right[] = [
+  "events.view",
+  "events.manage",
+  "attendees.view",
+  "attendees.manage",
+  "team.view",
+  "team.manage",
+  "revenue",
+  "complimentary",
+  "messages",
+  "scan",
+];
+
+/** The rights as sent, with what they need, in their usual order. Null when the list holds anything else than `allowed`. */
+export function normaliseRights(value: unknown, allowed: readonly Right[] = RIGHTS): Right[] | null {
+  if (!Array.isArray(value) || !value.every((r) => (allowed as readonly unknown[]).includes(r))) return null;
   const all = new Set<Right>();
   const add = (right: Right) => {
     if (all.has(right)) return;
@@ -52,6 +69,10 @@ export function normaliseRights(value: unknown): Right[] | null {
   return RIGHTS.filter((r) => all.has(r));
 }
 
+/** What a member of an organiser's team holds: only what an organiser can give, whatever is stored. */
+export const memberRights = (rights: unknown): Right[] =>
+  RIGHTS.filter((r) => MEMBER_RIGHTS.includes(r) && Array.isArray(rights) && rights.includes(r));
+
 type Holder = { role?: string; rights?: string[] } | undefined;
 
 /** Full admins hold every right, platform users the ones they were given, everyone else none. */
@@ -61,3 +82,8 @@ export function can(user: Holder, right: Right) {
 }
 
 export const canAny = (user: Holder, ...rights: Right[]) => rights.some((right) => can(user, right));
+
+/** An organiser's team member holding `right`, for their organiser's events. Never for anything platform-wide: that is `can`. */
+export const holds = (user: Holder, right: Right) => user?.role === "member" && Boolean(user.rights?.includes(right));
+
+export const holdsAny = (user: Holder, ...rights: Right[]) => rights.some((right) => holds(user, right));

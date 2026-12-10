@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 import { ticketModel } from "../models/tickets";
 import { Statuses } from "../models/events";
 import { findTicket, getAllTickets } from "../controllers/controllerTickets";
-import { allow, ensureUserAuthorized, requireRole, AuthUser } from "../middleware/auth";
+import { allow, allowOwn, ensureUserAuthorized, requireRole, AuthUser } from "../middleware/auth";
 import { gateTicketMisses, publicTicketMisses } from "../middleware/ticketLimits";
 import { webUrl } from "../services/tickets";
 import { seesEveryEvent, ticketScope } from "../services/access";
@@ -49,7 +49,7 @@ async function publicTicket(ticket: any) {
 const NOT_ASSIGNED = msg("You are not assigned to this event");
 
 /** Selling agents have no business with the gate or with ticket lists. */
-const gateRoles = allow(["scan"], "organiser", "staff");
+const gateRoles = allowOwn(["scan"], "organiser", "staff");
 /** Whole ticket lists and money by package: no screen of a platform user asks for them. */
 const listRoles = requireRole("admin", "organiser", "staff");
 

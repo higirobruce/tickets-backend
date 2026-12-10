@@ -107,7 +107,7 @@ describe("deactivating an organiser", () => {
     }
     expect((await api().post(`/tickets/scan/${ticket.code}`).set(bearer(staff.token))).status).toBe(401);
     expect((await login("owner@example.com")).body.errorMessage).toMatch(/deactivated/);
-    expect((await login("gate1@example.com")).body.errorMessage).toMatch(/organiser you scan for is not active/);
+    expect((await login("gate1@example.com")).body.errorMessage).toMatch(/organiser you work for is not active/);
   });
 
   it("takes their events off sale and off the public site", async () => {

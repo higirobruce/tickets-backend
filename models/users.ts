@@ -35,10 +35,10 @@ export const userSchema = new mongoose.Schema(
     /** Who changed the status, and when. */
     statusHistory: [{ _id: false, status: String, by: { type: mongoose.Types.ObjectId, ref: "users" }, at: Date }],
     // admin: platform operator, with everything. platform: the operator's people, with the rights below.
-    // organiser: event owner. staff: gate. agent: confirms merchant payments.
+    // member: an organiser's own person, with the rights below, on that organiser's events. organiser: event owner. staff: gate. agent: confirms merchant payments.
     // Accounts created before roles existed have none and are treated as admin.
-    role: { type: String, enum: ["admin", "platform", "organiser", "staff", "agent"] },
-    /** Platform users only (services/rights). */
+    role: { type: String, enum: ["admin", "platform", "member", "organiser", "staff", "agent"] },
+    /** Platform users and members only (services/rights). */
     rights: { type: [String], default: undefined },
     /** Who gave which rights, and when. */
     accessHistory: { type: [{ _id: false, rights: [String], by: { type: mongoose.Types.ObjectId, ref: "users" }, at: Date }], default: undefined },
@@ -54,7 +54,7 @@ export const userSchema = new mongoose.Schema(
     pointOfSale: { type: mongoose.Types.ObjectId, ref: "points_of_sale" },
     merchants: { type: [{ type: mongoose.Types.ObjectId, ref: "merchants" }], default: undefined },
     organisation: String,
-    /** For gate staff created by an organiser: the organiser whose events they may scan. */
+    /** For gate staff and members created by an organiser: the organiser whose events they work on. */
     organiser: { type: mongoose.Types.ObjectId, ref: "users" },
     /** Hashed one-time password-reset token or SMS code, with its expiry. */
     reset: { hash: String, expires: Date },

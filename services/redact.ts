@@ -1,10 +1,14 @@
 import type { AuthUser } from "../middleware/auth";
-import { can } from "./rights";
+import { can, holds } from "./rights";
+
+/** Whether this person holds `right`, where platform users and organiser's members hold only what they were given. */
+const given = (user: AuthUser, right: "revenue" | "attendees.view") =>
+  user.role === "platform" ? can(user, right) : user.role === "member" ? holds(user, right) : true;
 
 /** Money totals and paid amounts are for organisers (their own), full admins and holders of "revenue". */
-export const showsMoney = (user: AuthUser) => user.role !== "platform" || can(user, "revenue");
+export const showsMoney = (user: AuthUser) => given(user, "revenue");
 
-const showsPeople = (user: AuthUser) => user.role !== "platform" || can(user, "attendees.view");
+const showsPeople = (user: AuthUser) => given(user, "attendees.view");
 
 /** A ticket as listed, without what was paid for it. */
 export function withoutAmounts(ticket: any) {

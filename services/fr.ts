@@ -34,7 +34,7 @@ const lines: Record<string, string> = {
   "You do not have access to this": "Vous n'avez pas accès à cette page",
   "Your account is awaiting approval. You can log in once it is activated.": "Votre compte attend son approbation. Vous pourrez vous connecter dès qu'il sera activé.",
   "Your account has been deactivated. Contact TikEventz to have it activated again.": "Votre compte a été désactivé. Contactez TikEventz pour le faire réactiver.",
-  "The organiser you scan for is not active. Contact them or TikEventz.": "L'organisateur pour qui vous scannez n'est pas actif. Contactez-le, ou contactez TikEventz.",
+  "The organiser you work for is not active. Contact them or TikEventz.": "L'organisateur pour qui vous travaillez n'est pas actif. Contactez-le, ou contactez TikEventz.",
   "Your password has been changed. {why}": "Votre mot de passe a été modifié. {why}",
   "firstName, email and password are required": "Le prénom, l'adresse e-mail et le mot de passe sont obligatoires",
   "Password must be at least 6 characters": "Le mot de passe doit contenir au moins 6 caractères",

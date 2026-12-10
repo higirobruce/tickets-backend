@@ -16,6 +16,7 @@ import sendMessage from "../services/sms";
 import { webUrl } from "../services/tickets";
 import { AccountStatus, BLOCKED_MESSAGES, accountPhone, blockedReason, statusOf, textOf } from "../services/accounts";
 import { TEAM_ROLES, assignableEvents, mayManage } from "../services/team";
+import { ownerOf } from "../services/access";
 import { agentAssignment } from "../services/merchantProfiles";
 import { readNewPassword, setPasswordFor } from "../services/passwords";
 
@@ -33,6 +34,7 @@ async function applyNewPassword(user: any, password: string) {
 }
 import {
   allow,
+  allowOwn,
   ensureUserAuthorized,
   publicUser,
   requireRole,
@@ -116,10 +118,10 @@ function mayManageKind(req: Request, res: Response, kind: string) {
   return false;
 }
 
-/** The team: an organiser's own gate staff; for the platform every gate account and agent. */
-router.get("/staff", ensureUserAuthorized, allow(["team.view"], "organiser"), async (req, res) => {
-  const filter: Record<string, unknown> =
-    req.user!.role !== "organiser" ? { role: { $in: TEAM_ROLES } } : { role: "staff", organiser: req.user!._id };
+/** The team: an organiser's own gate staff, also for their members; for the platform every gate account and agent. */
+router.get("/staff", ensureUserAuthorized, allowOwn(["team.view"], "organiser"), async (req, res) => {
+  const owner = ownerOf(req.user!);
+  const filter: Record<string, unknown> = !owner ? { role: { $in: TEAM_ROLES } } : { role: "staff", organiser: owner };
   const members = await userModel.find(filter).select("-password -salt -reset -statusHistory").sort({ createdAt: 1 });
   const organisers = await userModel.find({ _id: { $in: members.map((m) => m.organiser).filter(Boolean) } }).select("organisation firstName");
   const names = new Map(organisers.map((o) => [String(o._id), o.organisation || o.firstName]));
@@ -130,11 +132,12 @@ router.get("/staff", ensureUserAuthorized, allow(["team.view"], "organiser"), as
  * Adds a gate account (organiser or admin) or an agent (admin only), assigned to the events given.
  * An organiser's staff can be assigned to that organiser's events only.
  */
-router.post("/staff", ensureUserAuthorized, allow(["team.manage"], "organiser"), async (req, res) => {
-  const platform = req.user!.role !== "organiser";
+router.post("/staff", ensureUserAuthorized, allowOwn(["team.manage"], "organiser"), async (req, res) => {
+  const owner = ownerOf(req.user!);
+  const platform = !owner;
   const role = platform && req.body?.role === "agent" ? "agent" : "staff";
   if (!mayManageKind(req, res, role)) return;
-  const organiser = !platform ? req.user!._id : role === "staff" && req.body?.organiser ? String(req.body.organiser) : undefined;
+  const organiser = owner ? owner : role === "staff" && req.body?.organiser ? String(req.body.organiser) : undefined;
   const events = await assignableEvents(req.body?.events ?? [], organiser);
   if (!events) return res.status(400).send({ errorMessage: tr(CHOOSE_EVENTS) });
   const all = allEventsOf(req.body?.allEvents);
@@ -156,11 +159,12 @@ router.post("/staff", ensureUserAuthorized, allow(["team.manage"], "organiser"),
 async function teamMember(req: Request) {
   const id = String(req.params.id);
   if (!mongoose.Types.ObjectId.isValid(id)) return null;
-  const filter: any = req.user!.role !== "organiser" ? { _id: id, role: { $in: TEAM_ROLES } } : { _id: id, role: "staff", organiser: req.user!._id };
+  const owner = ownerOf(req.user!);
+  const filter: any = !owner ? { _id: id, role: { $in: TEAM_ROLES } } : { _id: id, role: "staff", organiser: owner };
   return userModel.findOne(filter);
 }
 
-router.put("/staff/:id/events", ensureUserAuthorized, allow(["team.manage"], "organiser"), async (req, res) => {
+router.put("/staff/:id/events", ensureUserAuthorized, allowOwn(["team.manage"], "organiser"), async (req, res) => {
   const member = await teamMember(req);
   if (!member) return res.status(404).send({ errorMessage: tr("Staff account not found") });
   if (!mayManageKind(req, res, member.role!)) return;
@@ -194,7 +198,7 @@ router.put("/staff/:id/desk", ensureUserAuthorized, allow(["team.manage"]), asyn
 });
 
 /** Corrects a team member's name or email. The email is also their username; the password is not touched. */
-router.put("/staff/:id/profile", ensureUserAuthorized, allow(["team.manage"], "organiser"), async (req, res) => {
+router.put("/staff/:id/profile", ensureUserAuthorized, allowOwn(["team.manage"], "organiser"), async (req, res) => {
   const member: any = await teamMember(req);
   if (!member) return res.status(404).send({ errorMessage: tr("Staff account not found") });
   if (!mayManageKind(req, res, member.role)) return;
@@ -239,22 +243,22 @@ async function giveNewPassword(req: Request, res: Response, account: any) {
 }
 
 /** A team member's password, by whoever may manage that kind of account. */
-router.post("/staff/:id/password", ensureUserAuthorized, allow(["team.manage"], "organiser"), async (req, res) => {
+router.post("/staff/:id/password", ensureUserAuthorized, allowOwn(["team.manage"], "organiser"), async (req, res) => {
   const member = await teamMember(req);
   if (!member) return res.status(404).send({ errorMessage: tr("Staff account not found") });
   if (!mayManageKind(req, res, member.role!)) return;
   await giveNewPassword(req, res, member);
 });
 
-/** An organiser's or a platform user's password: full admins only, and never another admin's. */
+/** An organiser's, a platform user's or an organiser's member's password: full admins only, and never another admin's. */
 router.post("/:id/password", ensureUserAuthorized, requireRole("admin"), async (req, res) => {
   const id = String(req.params.id);
-  const account = mongoose.Types.ObjectId.isValid(id) ? await userModel.findOne({ _id: id, role: { $in: ["organiser", "platform"] } }) : null;
+  const account = mongoose.Types.ObjectId.isValid(id) ? await userModel.findOne({ _id: id, role: { $in: ["organiser", "platform", "member"] } }) : null;
   if (!account) return res.status(404).send({ errorMessage: tr("User not found") });
   await giveNewPassword(req, res, account);
 });
 
-router.delete("/staff/:id", ensureUserAuthorized, allow(["team.manage"], "organiser"), async (req, res) => {
+router.delete("/staff/:id", ensureUserAuthorized, allowOwn(["team.manage"], "organiser"), async (req, res) => {
   const member = await teamMember(req);
   if (!member) return res.status(404).send({ errorMessage: tr("Staff account not found") });
   if (!mayManageKind(req, res, member.role!)) return;

@@ -101,7 +101,9 @@ router.put("/users/:id", requireRole("admin"), async (req, res) => {
   const id = String(req.params.id);
   const role = req.body?.role;
   if (!mongoose.Types.ObjectId.isValid(id)) return res.status(404).send({ errorMessage: tr("User not found") });
-  if (!ROLES.includes(role)) return res.status(400).send({ errorMessage: tr("Role must be one of {roles}", { roles: ROLES.join(", ") }) });
+  // A member belongs to an organiser, who adds them; an admin cannot make one out of an account.
+  const choices = ROLES.filter((r) => r !== "member");
+  if (!choices.includes(role)) return res.status(400).send({ errorMessage: tr("Role must be one of {roles}", { roles: choices.join(", ") }) });
   // Rights belong to platform users; an account that becomes something else keeps none.
   const user = await userModel.findByIdAndUpdate(id, { $set: { role }, ...(role !== "platform" && { $unset: { rights: "" } }) }, { new: true });
   if (!user) return res.status(404).send({ errorMessage: tr("User not found") });
@@ -171,12 +173,12 @@ router.put("/users/:id/profile", allow(["organisers.manage"]), async (req, res) 
 });
 
 /**
- * Full admins may activate or deactivate anyone. A platform user: organisers with that right, and the gate
+ * Full admins may activate or deactivate anyone. A platform user: organisers and their members with that right, and the gate
  * staff or agents they may manage. Never another platform user or an admin.
  */
 function maySetStatus(user: AuthUser, target: string) {
   if (user.role === "admin") return true;
-  if (target === "organiser") return can(user, "organisers.manage");
+  if (target === "organiser" || target === "member") return can(user, "organisers.manage");
   if (target === "staff" || target === "agent") return mayManage(user, target);
   return false;
 }

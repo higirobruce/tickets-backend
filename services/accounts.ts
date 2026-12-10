@@ -16,19 +16,20 @@ export type AccountStatus = "pending" | "active" | "deactivated";
 export const statusOf = (account: { status?: string | null }): AccountStatus =>
   account.status === "pending" || account.status === "deactivated" ? account.status : "active";
 
-/** Why an account may not be used: its own status, or for gate staff their organiser's. */
+/** Why an account may not be used: its own status, or for gate staff and members their organiser's. */
 export type Blocked = "pending" | "deactivated" | "organiser";
 
 export const BLOCKED_MESSAGES: Record<Blocked, string> = {
   pending: msg("Your account is awaiting approval. You can log in once it is activated."),
   deactivated: msg("Your account has been deactivated. Contact TikEventz to have it activated again."),
-  organiser: msg("The organiser you scan for is not active. Contact them or TikEventz."),
+  organiser: msg("The organiser you work for is not active. Contact them or TikEventz."),
 };
 
 export async function blockedReason(account: { status?: string | null; role?: string | null; organiser?: unknown }): Promise<Blocked | null> {
   const own = statusOf(account);
   if (own !== "active") return own;
-  if (account.role === "staff" && account.organiser) {
+  if (account.role === "member" && !account.organiser) return "organiser"; // a member with no organiser works for nobody
+  if ((account.role === "staff" || account.role === "member") && account.organiser) {
     const organiser = await userModel.findById(account.organiser).select("status");
     if (!organiser || statusOf(organiser) !== "active") return "organiser";
   }
