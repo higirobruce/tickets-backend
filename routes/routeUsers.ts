@@ -21,6 +21,7 @@ import { ownerOf } from "../services/access";
 import { agentAssignment } from "../services/salesOwners";
 import { readNewPassword, setPasswordFor } from "../services/passwords";
 import { inboxTaken, isThrowaway } from "../services/signups";
+import { captchaPassed } from "../services/captcha";
 
 const RESET_TTL_MS = 60 * 60 * 1000;
 const CODE_TTL_MS = 15 * 60 * 1000;
@@ -364,6 +365,10 @@ router.post("/register", async (req, res) => {
   if (req.body?.hp) {
     console.warn(`Sign-up ignored (hidden field filled) from ${req.ip}`);
     return received();
+  }
+  if (!(await captchaPassed(req.body?.captcha, req.ip))) {
+    console.warn(`Sign-up refused (captcha not passed) from ${req.ip}`);
+    return res.status(400).send({ errorMessage: tr("Please confirm that you are not a robot and try again"), captcha: true });
   }
   const email = validEmail(req.body?.email);
   if (email && isThrowaway(email)) return res.status(400).send({ errorMessage: tr("Use your own email address: temporary mailboxes are not accepted") });
