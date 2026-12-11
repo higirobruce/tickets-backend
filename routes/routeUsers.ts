@@ -20,6 +20,7 @@ import { eventModel } from "../models/events";
 import { ownerOf } from "../services/access";
 import { agentAssignment } from "../services/salesOwners";
 import { readNewPassword, setPasswordFor } from "../services/passwords";
+import { inboxTaken, isThrowaway } from "../services/signups";
 
 const RESET_TTL_MS = 60 * 60 * 1000;
 const CODE_TTL_MS = 15 * 60 * 1000;
@@ -358,14 +359,25 @@ router.post("/login", async (req, res) => {
 
 /** Self-service onboarding for event owners. The account waits for an admin to activate it. */
 router.post("/register", async (req, res) => {
+  const received = () => res.status(201).send({ loggedIn: false, message: tr(BLOCKED_MESSAGES.pending) });
+  // The form has a field people never see. A script that fills it is told all went well, and nothing is made.
+  if (req.body?.hp) {
+    console.warn(`Sign-up ignored (hidden field filled) from ${req.ip}`);
+    return received();
+  }
+  const email = validEmail(req.body?.email);
+  if (email && isThrowaway(email)) return res.status(400).send({ errorMessage: tr("Use your own email address: temporary mailboxes are not accepted") });
+  if (email && (await inboxTaken(email))) return res.status(409).send({ errorMessage: tr("An account with this email already exists") });
   const result = await createAccount(req.body, "organiser", undefined, "pending");
   if (result.status !== 201) return res.status(result.status).send(result.body);
   // Tell the organiser it arrived, and the admins that someone waits. Neither can fail the signup.
   const account: any = result.body;
   const phone = accountPhone(account);
+  // Where it came from, for when a wave of false ones has to be traced.
+  console.log(`Sign-up: ${account.email} from ${req.ip} "${String(req.get("user-agent") || "").slice(0, 200)}"`);
   void emailSignupReceived(account.email, account.organisation || "", phone, account.language);
   void emailAdminsNewSignup({ organisation: account.organisation, firstName: account.firstName, lastName: account.lastName, email: account.email, phone });
-  res.status(201).send({ loggedIn: false, message: tr(BLOCKED_MESSAGES.pending) });
+  received();
 });
 
 router.post("/", allowFirstUserOrAdmin, async (req, res) => {

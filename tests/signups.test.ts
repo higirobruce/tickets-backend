@@ -1,0 +1,55 @@
+import { describe, it, expect } from "vitest";
+import { api, registerOrganiser, seedEvent } from "./helpers";
+import { userModel } from "../models/users";
+import { removeSignups, waitingSignups } from "../services/signups";
+
+const signUp = (email: string, extra: Record<string, unknown> = {}) =>
+  api().post("/users/register").send({ firstName: "Aline", email, password: "pw-123456", organisation: "Aline Events", ...extra });
+
+describe("false sign-ups", () => {
+  it("refuses temporary mailboxes, including their subdomains", async () => {
+    for (const email of ["a@petchi.uk", "b@Mailinator.com", "c@mail.bwmyga.com"]) {
+      const res = await signUp(email);
+      expect(res.status).toBe(400);
+      expect(res.body.errorMessage).toMatch(/temporary mailboxes/);
+    }
+    expect(await userModel.countDocuments()).toBe(0);
+    expect((await signUp("d@notpetchi.uk")).status).toBe(201);
+  });
+
+  it("counts every spelling of a Gmail address as the same one", async () => {
+    expect((await signUp("aisss56@gmail.com")).status).toBe(201);
+    for (const email of ["ais.ss56@gmail.com", "A.I.S.S.S.56@gmail.com", "aisss56+two@gmail.com", "aisss56@googlemail.com"]) {
+      expect((await signUp(email)).status).toBe(409);
+    }
+    expect((await signUp("aisss5@gmail.com")).status).toBe(201);
+    expect((await signUp("aisss567@gmail.com")).status).toBe(201);
+    // Dots matter everywhere else.
+    expect((await signUp("jean.paul@example.com")).status).toBe(201);
+    expect((await signUp("jeanpaul@example.com")).status).toBe(201);
+  });
+
+  it("makes no account for a script that fills the hidden field, without saying so", async () => {
+    const res = await signUp("bot@example.com", { hp: "http://spam.example" });
+    expect(res.status).toBe(201);
+    expect(res.body).toEqual({ loggedIn: false, message: expect.stringMatching(/awaiting approval/) });
+    expect(await userModel.countDocuments()).toBe(0);
+  });
+
+  it("removes only sign-ups still waiting since the day given", async () => {
+    await registerOrganiser("approved@example.com");
+    for (const email of ["old@example.com", "fake1@example.com", "fake2@example.com", "real@example.com", "has-event@example.com"]) await signUp(email);
+    // Set directly: Mongoose will not change createdAt itself.
+    await userModel.collection.updateOne({ email: "old@example.com" }, { $set: { createdAt: new Date("2020-01-01") } });
+    const owner = (await userModel.findOne({ email: "has-event@example.com" }))!;
+    await seedEvent({ owner: owner._id });
+
+    const found = await waitingSignups(new Date(Date.now() - 60 * 60 * 1000), ["Real@example.com"]);
+    expect(found.map((a) => a.email).sort()).toEqual(["fake1@example.com", "fake2@example.com"]);
+
+    // Approved between listing and removing: stays.
+    await userModel.updateOne({ email: "fake2@example.com" }, { $set: { status: "active" } });
+    expect((await removeSignups(found)).removed).toBe(1);
+    expect((await userModel.find().distinct("email")).sort()).toEqual(["approved@example.com", "fake2@example.com", "has-event@example.com", "old@example.com", "real@example.com"]);
+  });
+});

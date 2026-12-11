@@ -24,6 +24,8 @@ const lines: Record<string, string> = {
   "Something went wrong. Try again": "Une erreur est survenue. Réessayez",
   "Some fields are missing or not valid. Check them and try again": "Des champs manquent ou ne sont pas valides. Vérifiez-les et réessayez",
   "Too many requests, please try again later": "Trop de demandes, veuillez réessayer plus tard",
+  "Too many sign-ups right now. Please try again in an hour.": "Trop d'inscriptions en ce moment. Veuillez réessayer dans une heure.",
+  "Use your own email address: temporary mailboxes are not accepted": "Utilisez votre propre adresse e-mail : les boîtes temporaires ne sont pas acceptées",
   "Too many wrong ticket codes. Try again in a few minutes": "Trop de codes de billet erronés. Réessayez dans quelques minutes",
   "Too many wrong badge codes. Try again in a few minutes": "Trop de codes de badge erronés. Réessayez dans quelques minutes",
 
