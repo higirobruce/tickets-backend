@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { ticketModel } from "../models/tickets";
+import { LIVE_TICKETS, ticketModel } from "../models/tickets";
 import { Statuses } from "../models/events";
 import { PageQuery, contains, digitsOf, pageOf, searchText } from "./paging";
 import { isComplimentary, isPaid, paidAmount, paidCurrency, revenueByCurrency } from "./reporting";
@@ -54,7 +54,8 @@ async function peopleFigures(match: any, event: any) {
 }
 
 export async function eventDashboard(eventId: any, event?: any) {
-  const match = { event: new mongoose.Types.ObjectId(String(eventId)) };
+  const ofEvent = { event: new mongoose.Types.ObjectId(String(eventId)) };
+  const match = { ...ofEvent, ...LIVE_TICKETS };
 
   const [[totals], revenue] = await Promise.all([
     ticketModel.aggregate([
@@ -92,8 +93,9 @@ export async function eventDashboard(eventId: any, event?: any) {
     { $sort: { revenue: -1, title: 1 } },
   ]);
 
+  // The latest list still shows a reversed ticket, marked as such.
   const recent = await ticketModel
-    .find(match)
+    .find(ofEvent)
     .sort({ createdAt: -1 })
     .limit(10)
     .select(TICKET_FIELDS);
@@ -128,14 +130,14 @@ export const PRINTABLE = { complimentary: true, status: Statuses.pending };
  * The tickets of an event that the organiser's search and filter leave. The search matches a ticket's
  * code (any case, with or without the hyphen), the buyer's phone, name or email, the name on a
  * complimentary ticket, and the package. `status` is "pending" (not used), "consumed" (checked in),
- * "paid" or "free"; anything else means all.
+ * "reversed", "paid" or "free"; anything else means all.
  */
 function ticketFilter(eventId: any, query: { q?: unknown; status?: unknown }) {
   const filter: any = { event: new mongoose.Types.ObjectId(String(eventId)) };
   const status = String(query.status ?? "");
   if (status === "free") filter.complimentary = true;
   else if (status === "paid") filter.$expr = { $eq: [isPaid, 1] };
-  else if (status === Statuses.pending || status === Statuses.consumed) filter.status = status;
+  else if (status === Statuses.pending || status === Statuses.consumed || status === "reversed") filter.status = status;
 
   const text = searchText(query.q);
   if (text) {

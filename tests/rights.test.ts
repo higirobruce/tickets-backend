@@ -145,6 +145,7 @@ const ROUTES: Record<string, Access> = {
   "GET /agent/payments": ["desk"],
   "POST /agent/payments/:refId/approve": ["desk"],
   "POST /agent/payments/:refId/reject": ["desk"],
+  "POST /agent/payments/:refId/reverse": [],
   "POST /agent/register": ["desk"],
 
   "POST /sms/reports/:token": "public",

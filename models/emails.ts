@@ -8,7 +8,7 @@ export const EmailStatuses = { queued: "queued", sending: "sending", sent: "sent
  */
 export const emailSchema = new mongoose.Schema(
   {
-    /** "tickets" | "reset" | "invite" | "password-changed" | "activated" | "signup" | "signup-admin" | "payment-rejected" */
+    /** "tickets" | "reset" | "invite" | "password-changed" | "activated" | "signup" | "signup-admin" | "payment-rejected" | "payment-reversed" */
     kind: { type: String, required: true },
     to: { type: String, required: true },
     subject: { type: String, required: true },

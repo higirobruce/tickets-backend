@@ -5,7 +5,7 @@ import { can } from "../services/rights";
 import { showsMoney } from "../services/redact";
 import { userModel } from "../models/users";
 import { eventModel } from "../models/events";
-import { ticketModel } from "../models/tickets";
+import { LIVE_TICKETS, ticketModel } from "../models/tickets";
 import { paymentModel, PaymentStatuses } from "../models/payments";
 import { checkPayment, releaseReservation } from "../services/payments";
 import { fail } from "./routePayments";
@@ -45,11 +45,12 @@ router.get("/overview", allow(["organisers.view"]), async (req, res) => {
     userModel.find({ role: "organiser" }).select("-password -salt -reset -passwordSet").sort({ createdAt: -1 }),
     eventModel.countDocuments(),
     ticketModel.aggregate([
+      { $match: LIVE_TICKETS },
       { $group: { _id: null, tickets: { $sum: 1 }, paid: { $sum: isPaid }, complimentary: { $sum: isComplimentary }, consumed: { $sum: isConsumed } } },
     ]),
     revenueByCurrency(),
     ticketModel.aggregate([
-      { $match: { event: { $ne: null } } },
+      { $match: { event: { $ne: null }, ...LIVE_TICKETS } },
       {
         $group: {
           _id: { event: "$event", currency: paidCurrency },

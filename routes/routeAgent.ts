@@ -1,6 +1,6 @@
 import { Router, Request, Response, NextFunction } from "express";
 import mongoose from "mongoose";
-import { allow, ensureUserAuthorized, AuthUser } from "../middleware/auth";
+import { allow, ensureUserAuthorized, requireRole, AuthUser } from "../middleware/auth";
 import { can } from "../services/rights";
 import { paymentModel, PaymentStatuses } from "../models/payments";
 import { eventModel } from "../models/events";
@@ -12,6 +12,8 @@ import { approvePayment, rejectPayment, normaliseTransactionId } from "../servic
 import { normaliseQuantity, startPayment } from "../services/payments";
 import { ticketRef } from "../services/ticketCodes";
 import { EMAIL_NEEDED, validEmail } from "../services/email";
+import { reversePayment, wasUsed } from "../services/reversal";
+import { similarPayments } from "../services/similarPayments";
 import { allMerchants, merchantView } from "../services/merchantProfiles";
 import { contains, digitsOf, pageOf, searchText } from "../services/paging";
 import { fail } from "./routePayments";
@@ -50,16 +52,17 @@ router.get("/desk", async (req, res) => {
 });
 
 /** What an agent needs to find a payment in the merchant records, and what was decided about it. */
-async function describe(payments: any[]) {
+async function describe(payments: any[], admin = false) {
   const [events, people, tickets] = await Promise.all([
     eventModel.find({ _id: { $in: payments.map((p) => p.event) } }).select("title date"),
-    userModel.find({ _id: { $in: payments.map((p) => p.reviewedBy).filter(Boolean) } }).select("firstName lastName email"),
-    ticketModel.find({ _id: { $in: payments.flatMap((p) => p.tickets || []) } }).select("code number"),
+    userModel.find({ _id: { $in: payments.flatMap((p) => [p.reviewedBy, p.reversal?.by]).filter(Boolean) } }).select("firstName lastName email"),
+    ticketModel.find({ _id: { $in: payments.flatMap((p) => p.tickets || []) } }).select("code number status admitted"),
   ]);
   const byId = (list: any[]) => new Map(list.map((x) => [String(x._id), x]));
   const eventOf = byId(events);
   const person = byId(people);
   const ticket = byId(tickets);
+  const nameOf = (who: any) => (who ? [who.firstName, who.lastName].filter(Boolean).join(" ") || who.email : undefined);
   return payments.map((p) => {
     const who = person.get(String(p.reviewedBy));
     const event = eventOf.get(String(p.event));
@@ -78,11 +81,14 @@ async function describe(payments: any[]) {
       buyer: p.buyer?.name,
       createdAt: p.createdAt,
       decidedAt: p.reviewedAt || p.releasedAt,
-      decidedBy: who ? [who.firstName, who.lastName].filter(Boolean).join(" ") || who.email : undefined,
+      decidedBy: nameOf(who),
       direct: Boolean(p.direct),
       rejectionReason: p.rejectionReason,
       issueError: p.issueError,
       tickets: (p.tickets || []).map((id: any) => ticket.get(String(id))).filter(Boolean).map(ticketRef),
+      ...(p.reversal && { reversal: { at: p.reversal.at, reason: p.reversal.reason, by: nameOf(person.get(String(p.reversal.by))) } }),
+      // What the admin is told before reversing: who will hear of it, and whether it is too late.
+      ...(admin && { email: p.buyer?.email, used: (p.tickets || []).filter((id: any) => ticket.get(String(id)) && wasUsed(ticket.get(String(id)))).length }),
     };
   });
 }
@@ -92,7 +98,7 @@ router.get("/payments", async (req, res) => {
   const done = req.query.view === "done";
   const scope = await scopeOf(req.user!);
   const status = done
-    ? { $in: [PaymentStatuses.successful, PaymentStatuses.failed, PaymentStatuses.expired] }
+    ? { $in: [PaymentStatuses.successful, PaymentStatuses.reversed, PaymentStatuses.failed, PaymentStatuses.expired] }
     : { $in: [PaymentStatuses.pending, PaymentStatuses.issuing] };
   const filter: any = { ...scope, provider: "merchant", status };
   const text = searchText(req.query.q);
@@ -117,7 +123,7 @@ router.get("/payments", async (req, res) => {
     .sort({ createdAt: done ? -1 : 1, _id: done ? -1 : 1 })
     .skip(skip)
     .limit(size);
-  const body: any = { payments: await describe(payments), total, page, pages, size };
+  const body: any = { payments: await describe(payments, req.user!.role === "admin"), total, page, pages, size };
 
   if (done) {
     // What each person confirmed, to set against the merchant records. An agent sees their own.
@@ -164,6 +170,16 @@ router.post("/payments/:refId/reject", guard, async (req, res, next) => {
   }
 });
 
+/** Takes a confirmed payment back. Full admins only: no right given to anyone else opens this. */
+router.post("/payments/:refId/reverse", requireRole("admin"), async (req, res, next) => {
+  try {
+    const result = await reversePayment(String(req.params.refId), req.user!, req.body || {});
+    res.status(result.code).send(result.body);
+  } catch (err) {
+    fail(res, next, err);
+  }
+});
+
 /** A buyer who called or came in person: the agent has seen the money, and records and issues in one step. */
 router.post("/register", async (req, res, next) => {
   const { eventId, packageId, quantity, phone, transactionId, amount, buyer, merchantId } = req.body || {};
@@ -182,6 +198,12 @@ router.post("/register", async (req, res, next) => {
     }
     if (!normaliseTransactionId(transactionId)) return res.status(400).send({ errorMessage: tr("Enter the transaction ID from the payment") });
     if (!validEmail(buyer?.email)) return res.status(400).send({ errorMessage: tr(EMAIL_NEEDED) });
+
+    // Asked for by screens that can show the question; the agent answers it with `confirmDuplicate`.
+    if (req.body.warnDuplicates && !req.body.confirmDuplicate) {
+      const similar = await similarPayments(String(merchantId), normaliseTransactionId(transactionId)!, due);
+      if (similar.length) return res.status(409).send({ errorMessage: tr("This looks like a payment already recorded"), similar });
+    }
 
     const started = await startPayment({ provider: "merchant", eventId, packageId, quantity, phone, buyer, transactionId, merchantId, direct: true });
     if (started.code !== 202) return res.status(started.code).send(started.body);

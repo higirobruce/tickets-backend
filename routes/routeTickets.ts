@@ -1,6 +1,6 @@
 import { Router, Request, Response } from "express";
 import mongoose from "mongoose";
-import { ticketModel } from "../models/tickets";
+import { LIVE_TICKETS, ticketModel } from "../models/tickets";
 import { Statuses } from "../models/events";
 import { findTicket, getAllTickets } from "../controllers/controllerTickets";
 import { allow, allowOwn, ensureUserAuthorized, requireRole, AuthUser } from "../middleware/auth";
@@ -47,6 +47,7 @@ async function publicTicket(ticket: any) {
 }
 
 const NOT_ASSIGNED = msg("You are not assigned to this event");
+const REVERSED = msg("This ticket was cancelled: its payment was reversed");
 
 /** Selling agents have no business with the gate or with ticket lists. */
 const gateRoles = allowOwn(["scan"], "organiser", "staff");
@@ -97,6 +98,7 @@ const consume = async (req: Request, res: Response) => {
   if (!(await mayHandle(req.user!, existing))) {
     return res.status(403).send({ errorMessage: tr("This ticket is not for one of your events") });
   }
+  if (existing.status === Statuses.reversed) return res.status(409).send({ errorMessage: tr(REVERSED), refusal: "reversed" });
   const event = existing.event ? await eventModel.findById(existing.event) : null;
   const closed = entryClosed(existing, event);
   if (closed) return res.status(409).send(closed);
@@ -139,6 +141,8 @@ const scan = (admit: boolean) => async (req: Request, res: Response) => {
   const event = existing.event ? publicEvent(found) : null;
   const entry = entryOf(existing, found);
   const group = entry.admits > 1;
+  // Said whether the gate is looking or admitting.
+  if (existing.status === Statuses.reversed) return res.status(409).send({ errorMessage: tr(REVERSED), refusal: "reversed", ticket: existing, event, admitted: false });
   if (!admit) return res.send({ ticket: existing, event, admitted: false, ...(group && { entry }) });
   const closed = entryClosed(existing, found);
   if (closed) return res.status(409).send({ ...closed, ticket: existing, event, admitted: false });
@@ -185,10 +189,11 @@ router.get("/count", ensureUserAuthorized, gateRoles, async (req, res) => {
   const event = typeof req.query.event === "string" ? req.query.event : undefined;
   const scope = event ? await ticketScope(req.user!, event, "scan") : null;
   if (!scope) return res.status(403).send({ errorMessage: tr(NOT_ASSIGNED) });
-  const [total, admitted] = await Promise.all([ticketModel.countDocuments(scope), ticketModel.countDocuments({ ...scope, status: Statuses.consumed })]);
+  const live = { ...scope, ...LIVE_TICKETS };
+  const [total, admitted] = await Promise.all([ticketModel.countDocuments(live), ticketModel.countDocuments({ ...scope, status: Statuses.consumed })]);
   // For an event with tickets that admit several people the gate counts people too; otherwise it is as it always was.
   const found = await eventModel.findById(event).select("packages");
-  res.send({ admitted, total, ...(hasGroups(found) && (await peopleCount(scope, found))) });
+  res.send({ admitted, total, ...(hasGroups(found) && (await peopleCount(live, found))) });
 });
 
 /**
@@ -239,7 +244,7 @@ export default router;
 
 /** Paid tickets per package and currency; amounts in different currencies are never added together. */
 export async function getTicketsSummary(filter: { scope?: any; from?: Date } = {}) {
-  const match: any = { $or: [{ payment: { $ne: null } }, { momoPayload: { $ne: null } }], ...(filter.scope || {}) };
+  const match: any = { $or: [{ payment: { $ne: null } }, { momoPayload: { $ne: null } }], ...LIVE_TICKETS, ...(filter.scope || {}) };
   if (filter.from && !isNaN(filter.from.getTime())) match.createdAt = { $gte: filter.from };
 
   return ticketModel.aggregate([

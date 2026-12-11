@@ -40,6 +40,9 @@ const COPY = {
     signupBody: (org: string) => `Merci${org ? `, ${org}` : ""}. Votre compte attend l'activation par notre équipe. Nous vous écrirons dès qu'il sera actif.`,
     rejectedSubject: (id: string) => `Paiement ${id} non confirmé`,
     rejectedBody: (id: string) => `Le paiement ${id} n'a pas pu être confirmé. Aucun billet n'a été émis. Contactez-nous si vous avez payé.`,
+    reversedSubject: (title: string) => `Billets annulés : ${title}`,
+    reversedBody: (id: string, title: string) => `Le paiement ${id} pour ${title} a été annulé. Les billets ci-dessous ne sont plus valables et ne seront pas acceptés à l'entrée.`,
+    reversedAsk: "Une question ? Contactez-nous.",
     newSubject: (who: string) => `Nouvel organisateur en attente : ${who}`,
     newBody: "Un nouvel organisateur s'est inscrit et attend son activation.",
     newButton: "Voir les comptes",
@@ -77,6 +80,9 @@ const COPY = {
     signupBody: (org: string) => `Thank you${org ? `, ${org}` : ""}. Your account is waiting for our team to activate it. We will email you as soon as it is active.`,
     rejectedSubject: (id: string) => `Payment ${id} not confirmed`,
     rejectedBody: (id: string) => `Payment ${id} could not be confirmed. No ticket was issued. Contact us if you paid.`,
+    reversedSubject: (title: string) => `Tickets cancelled: ${title}`,
+    reversedBody: (id: string, title: string) => `Payment ${id} for ${title} has been reversed. The tickets below are no longer valid and will not be accepted at the gate.`,
+    reversedAsk: "Questions? Contact us.",
     newSubject: (who: string) => `New organiser waiting: ${who}`,
     newBody: "A new organiser has signed up and is waiting to be activated.",
     newButton: "Review accounts",
@@ -229,3 +235,14 @@ export function paymentRejectedEmail(lang: EmailLanguage, transactionId: string)
   return { subject: t.rejectedSubject(transactionId), text: body, html: shell(lang, { preheader: body, body: p(escape(body)) }) };
 }
 
+
+export function paymentReversedEmail(lang: EmailLanguage, o: { eventTitle?: string; refs: string[]; transactionId: string }): Built {
+  const t = COPY[lang];
+  const title = o.eventTitle || "TikEventz";
+  const body = t.reversedBody(o.transactionId, title);
+  return {
+    subject: t.reversedSubject(title),
+    text: `${body}\n\n${o.refs.join("\n")}\n\n${t.reversedAsk}`,
+    html: shell(lang, { preheader: body, body: `${p(escape(body))}${p(o.refs.map(escape).join("<br>"), "font-family:'Courier New',monospace;font-weight:700;text-decoration:line-through")}${p(escape(t.reversedAsk))}` }),
+  };
+}

@@ -17,6 +17,8 @@ export enum Statuses {
   upcoming = "upcoming",
   consumed = "consumed",
   sold = "sold",
+  /** Tickets only: the payment was taken back, so the ticket no longer works or counts. */
+  reversed = "reversed",
 }
 
 export const packageSchema = new mongoose.Schema({
