@@ -2,7 +2,7 @@ import { Router, Request, Response, NextFunction } from "express";
 import { allow, ensureUserAuthorized } from "../middleware/auth";
 import { holdsAny, type Right } from "../services/rights";
 import { ownerOf } from "../services/access";
-import { giveToOrganiser, organiserId } from "../services/salesOwners";
+import { giveToOrganiser, handoverPreview, organiserId } from "../services/salesOwners";
 import { merchantModel, pointOfSaleModel } from "../models/merchants";
 import { paymentModel, PaymentStatuses } from "../models/payments";
 import { userModel } from "../models/users";
@@ -133,8 +133,11 @@ function build(own: boolean) {
             const why = await giveToOrganiser(kind.assigned, id, give, false);
             if (why) return res.status(409).send({ errorMessage: why });
             set.organiser = give;
+            // Asked what would change, not to change it.
+            if (req.query.preview) return res.send({ agents: await handoverPreview(kind.assigned, id, give) });
           }
         }
+        if (req.query.preview) return res.send({ agents: [] });
         const doc = id ? await kind.model.findOneAndUpdate({ _id: id, ...scope(req) }, { $set: set }, { returnDocument: "after" }) : await kind.model.create(set);
         if (!doc) return missing(res);
         if (id && give) await giveToOrganiser(kind.assigned, id, give, true);

@@ -84,5 +84,16 @@ export async function giveToOrganiser(kind: "pointOfSale" | "merchants", id: str
   return null;
 }
 
+/** Who moves to `owner` when this record is given to them, and how many of their events from other organisers they lose. */
+export async function handoverPreview(kind: "pointOfSale" | "merchants", id: string, owner: string) {
+  const agents: any[] = await userModel.find({ role: "agent", [kind]: id, organiser: { $ne: owner } }).select("firstName lastName email events allEvents");
+  const events = (await eventModel.find({ owner }).distinct("_id")).map(String);
+  return agents.map((agent) => ({
+    _id: agent._id,
+    name: [agent.firstName, agent.lastName].filter(Boolean).join(" ") || agent.email,
+    dropped: (agent.events || []).filter((e: any) => !events.includes(String(e))).length,
+  }));
+}
+
 /** The merchant codes buyers may pay to for an event of `owner`: that organiser's own, and the platform's. */
 export const merchantsFor = (owner: unknown) => ({ organiser: { $in: [null, owner ? String(owner) : null] } });
