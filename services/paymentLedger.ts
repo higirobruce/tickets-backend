@@ -10,10 +10,10 @@ import { msg, tr } from "./i18n";
 export const EXPORT_LIMIT = 10000;
 
 /** The statuses counted above the list. */
-const COUNTED = [PaymentStatuses.successful, PaymentStatuses.pending, PaymentStatuses.failed, PaymentStatuses.expired];
+const COUNTED = [PaymentStatuses.successful, PaymentStatuses.pending, PaymentStatuses.failed, PaymentStatuses.expired, PaymentStatuses.reversed];
 
 /** `select` is an allowlist so request/response payloads (which hold credentials) never leave the server. */
-const FIELDS = "refId provider providerRef transactionId status amount currency phone event ticketPackage.title quantity merchant.code merchant.name issueError releasedBy releasedAt createdAt updatedAt";
+const FIELDS = "refId provider providerRef transactionId status amount currency phone event ticketPackage.title quantity merchant.code merchant.name issueError releasedBy releasedAt reversal createdAt updatedAt";
 
 const dateOf = (value: unknown) => {
   if (typeof value !== "string" || !value) return null;
@@ -57,12 +57,19 @@ const withStatus = (filter: Record<string, any>, status: unknown) =>
 
 /** A payment as the admin reads it: the event stays an id, with the event's and package's names beside it. */
 function row(payment: any) {
-  const { event, ticketPackage, ...rest } = payment.toObject();
-  return { ...rest, event: event?._id ?? event, eventTitle: event?.title, packageTitle: ticketPackage?.title };
+  const { event, ticketPackage, reversal, ...rest } = payment.toObject();
+  const by = reversal?.by;
+  return {
+    ...rest,
+    event: event?._id ?? event,
+    eventTitle: event?.title,
+    packageTitle: ticketPackage?.title,
+    ...(reversal && { reversal: { at: reversal.at, reason: reversal.reason, by: by ? [by.firstName, by.lastName].filter(Boolean).join(" ") || by.email : undefined } }),
+  };
 }
 
 const find = (filter: Record<string, any>) =>
-  paymentModel.find(filter).select(FIELDS).populate("event", "title").sort({ createdAt: -1, _id: -1 });
+  paymentModel.find(filter).select(FIELDS).populate("event", "title").populate("reversal.by", "firstName lastName email").sort({ createdAt: -1, _id: -1 });
 
 /** A page of payments, newest first, and how many of each status the other filters leave. */
 export async function ledgerPage(query: Record<string, unknown>) {

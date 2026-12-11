@@ -123,6 +123,8 @@ async function decide(user: AuthUser, eventId: string, item: Admission, sid: str
     return kept(deny("other-event", tr("This ticket is for {there}, not {here}", { there: there?.title || tr("another event"), here: here?.title || tr("this event") })));
   }
 
+  if (existing.status === Statuses.reversed) return kept(deny("reversed", tr("This ticket was cancelled: its payment was reversed")));
+
   const event: any = await eventModel.findById(eventId);
   const entry = entryOf(existing, event);
   const used = existing.status === Statuses.consumed;

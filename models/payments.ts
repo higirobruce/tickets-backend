@@ -7,6 +7,8 @@ export enum PaymentStatuses {
   successful = "SUCCESSFUL",
   failed = "FAILED",
   expired = "EXPIRED",
+  /** Was successful, then taken back by an admin. */
+  reversed = "REVERSED",
 }
 
 /**
@@ -59,6 +61,8 @@ export const paymentSchema = new mongoose.Schema(
     /** Admin who expired a stuck pending payment by hand, and when. */
     releasedBy: { type: mongoose.Types.ObjectId, ref: "users" },
     releasedAt: Date,
+    /** Who took a confirmed payment back, when, and why. */
+    reversal: { type: new mongoose.Schema({ by: { type: mongoose.Types.ObjectId, ref: "users" }, at: Date, reason: String }, { _id: false }) },
   },
   { timestamps: true }
 );

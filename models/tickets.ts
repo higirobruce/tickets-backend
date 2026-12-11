@@ -3,6 +3,9 @@ import { Currencies, Statuses, packageSchema } from "./shared";
 
 export { Currencies, Statuses, packageSchema };
 
+/** The tickets that count: all but those whose payment was reversed. */
+export const LIVE_TICKETS = { status: { $ne: Statuses.reversed } };
+
 export const ticketSchema = new mongoose.Schema(
   {
     /** An internal key. It names only tickets sold before `code`; never accepted for the others. */

@@ -2,7 +2,7 @@ import { emailModel, EmailStatuses } from "../models/emails";
 import { userModel } from "../models/users";
 import { routeFor } from "./sms/routes";
 import { queueEmail, emailConfigured } from "./outbox";
-import { activatedEmail, inviteEmail, newSignupEmail, passwordChangedEmail, paymentRejectedEmail, resetEmail, signupReceivedEmail, ticketEmail, EmailLanguage } from "./emailTemplates";
+import { activatedEmail, inviteEmail, newSignupEmail, passwordChangedEmail, paymentRejectedEmail, paymentReversedEmail, resetEmail, signupReceivedEmail, ticketEmail, EmailLanguage } from "./emailTemplates";
 import { ticketKey } from "./ticketCodes";
 import { webUrl } from "./tickets";
 import { msg, requestLanguage } from "./i18n";
@@ -114,6 +114,10 @@ export async function emailAdminsNewSignup(account: { organisation?: string; fir
     if (await queue({ kind: "signup-admin", to: admin.email, ...built })) queued++;
   }
   return queued;
+}
+
+export async function emailPaymentReversed(to: string, about: { eventTitle?: string; refs: string[]; transactionId: string }, phone?: string | null, language?: string | null) {
+  return queue({ kind: "payment-reversed", to, ...paymentReversedEmail(emailLanguage(phone, language), about) });
 }
 
 export async function emailPaymentRejected(to: string, transactionId: string, phone?: string | null, language?: string | null) {

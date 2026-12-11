@@ -1,4 +1,4 @@
-import { ticketModel } from "../models/tickets";
+import { Statuses, ticketModel } from "../models/tickets";
 
 /**
  * Shared Mongo expressions for every revenue report. Tickets carry the
@@ -8,11 +8,13 @@ import { ticketModel } from "../models/tickets";
  */
 
 const notComplimentary = { $ne: ["$complimentary", true] };
+/** A reversed payment earns nothing. */
+const notReversed = { $ne: ["$status", Statuses.reversed] };
 
 /** What the buyer paid, as a number; complimentary tickets earn nothing. */
 export const paidAmount: any = {
   $cond: [
-    notComplimentary,
+    { $and: [notComplimentary, notReversed] },
     { $ifNull: ["$payment.amount", { $convert: { input: "$momoPayload.amount", to: "int", onError: 0, onNull: 0 } }] },
     0,
   ],
@@ -24,7 +26,7 @@ export const paidCurrency: any = { $ifNull: ["$payment.currency", "$ticketPackag
 /** 1 when the ticket was bought through a provider, 0 for unpaid or complimentary ones. */
 export const isPaid: any = {
   $cond: [
-    { $and: [{ $or: [{ $ifNull: ["$payment", false] }, { $ifNull: ["$momoPayload", false] }] }, notComplimentary] },
+    { $and: [{ $or: [{ $ifNull: ["$payment", false] }, { $ifNull: ["$momoPayload", false] }] }, notComplimentary, notReversed] },
     1,
     0,
   ],

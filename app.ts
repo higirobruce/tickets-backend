@@ -103,6 +103,8 @@ app.use(
 app.use(["/users/login", "/users/register", "/users/forgot", "/users/reset", "/users/password"], limiter(20));
 // Signing up is far rarer than logging in, so it has a much smaller allowance of its own.
 app.use("/users/register", ...signupLimits());
+// Reversing a payment asks for the password again.
+app.use("/agent/payments/:refId/reverse", limiter(20));
 // Anyone may sign up as an organiser, so uploading is limited. Only uploads count.
 app.use("/uploads", limiter(30, 15, (req) => req.method !== "POST"));
 // Lookup names a wallet holder, so it is limited hard against enumeration.

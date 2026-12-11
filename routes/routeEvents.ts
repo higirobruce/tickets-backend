@@ -23,7 +23,7 @@ import { onlinePayments, sellingPoints } from "../services/selling";
 import { inactiveOwners, ownerIsActive } from "../services/accounts";
 import { dateChanges, endOf, eventState, newDatesProblem } from "../services/eventTiming";
 import { countNewLimits, holdSeats, reserveCapacity } from "../services/payments";
-import { ticketModel } from "../models/tickets";
+import { LIVE_TICKETS, ticketModel } from "../models/tickets";
 import sendMessage from "../services/sms";
 import { reportsConfigured, ticketDelivery } from "../services/smsReports";
 import { EMAIL_NEEDED, MAX_EMAIL_RESENDS, emailConfigured, emailTickets, ticketEmailInfo, validEmail } from "../services/email";
@@ -97,6 +97,9 @@ router.post("/:id/check", publicCheckMisses, async (req, res) => {
     const ticket: any = await findTicket(String(req.body?.code ?? ""));
     const used = ticket?.status === Statuses.consumed;
     const unused = ticket?.status === Statuses.pending || ticket?.status === Statuses.sold;
+    if (ticket?.status === Statuses.reversed && String(ticket.event) === String(event._id)) {
+      return res.send({ result: "reversed", ticket: ticketRef(ticket), package: ticket.ticketPackage?.title });
+    }
     // A ticket of another event is as wrong here as no ticket at all, and is not told apart.
     if (!ticket || String(ticket.event) !== String(event._id) || !(used || unused)) {
       res.locals.miss = true;
@@ -254,6 +257,13 @@ async function loadTicket(req: Request, res: Response, event: any) {
   return ticket;
 }
 
+/** A reversed ticket is never sent to anyone again. Answers and returns true for one. */
+function refuseReversed(res: Response, ticket: any) {
+  if (ticket.status !== "reversed") return false;
+  res.status(409).send({ errorMessage: tr("This ticket was cancelled: its payment was reversed") });
+  return true;
+}
+
 /**
  * The SMS a ticket's buyer gets, built the way it is sent, so what the organiser previews is what goes out.
  * `key` is the ticket's code (or the number of one sold before codes), and it must belong to this event.
@@ -278,7 +288,7 @@ router.post("/:id/tickets/:key/sms", ensureUserAuthorized, async (req, res) => {
   const event = await loadManagedEvent(req, res, "attendees.manage");
   if (!event) return;
   const ticket = await loadTicket(req, res, event);
-  if (!ticket) return;
+  if (!ticket || refuseReversed(res, ticket)) return;
   const typed = req.body?.phone;
   const digits = typed === undefined || typed === null || typed === "" ? "" : String(typed).replace(/[\s+()-]/g, "");
   const given = /^[67]\d{7}$/.test(digits) ? `257${digits}` : /^\d{10,15}$/.test(digits) ? digits : "";
@@ -312,7 +322,7 @@ router.post("/:id/tickets/:key/email", ensureUserAuthorized, async (req, res) =>
   const event = await loadManagedEvent(req, res, "attendees.manage");
   if (!event) return;
   const ticket = await loadTicket(req, res, event);
-  if (!ticket) return;
+  if (!ticket || refuseReversed(res, ticket)) return;
   if (!emailConfigured()) return res.status(409).send({ errorMessage: tr("Email is not set up on this server yet") });
   const typed = req.body?.email;
   const given = typed === undefined || typed === null || String(typed).trim() === "" ? null : validEmail(typed);
@@ -349,7 +359,7 @@ router.get("/:id/attendees.csv", ensureUserAuthorized, async (req, res) => {
       toInternational(t.payment?.phone ?? t.momoPayload?.payer?.partyId) || "",
       t.buyer?.name,
       t.buyer?.email,
-      !showsMoney(req.user!) ? "" : t.complimentary ? 0 : (t.payment?.amount ?? t.momoPayload?.amount),
+      !showsMoney(req.user!) ? "" : t.complimentary || t.status === "reversed" ? 0 : (t.payment?.amount ?? t.momoPayload?.amount),
       t.payment?.currency ?? t.ticketPackage?.currency ?? "",
       t.createdAt ? formatStamp(t.createdAt) : "",
       t.status === "consumed" && t.updatedAt ? formatStamp(t.updatedAt) : "",
@@ -369,7 +379,7 @@ router.post("/:id/broadcast", ensureUserAuthorized, async (req, res) => {
   const message = String(req.body?.message || "").trim();
   if (!message) return res.status(400).send({ errorMessage: tr("Write the message to send") });
   if (message.length > BROADCAST_MAX) return res.status(400).send({ errorMessage: tr("Keep the message under {max} characters", { max: BROADCAST_MAX }) });
-  const tickets = await ticketModel.find({ event: event._id }).select("payment.phone momoPayload.payer.partyId");
+  const tickets = await ticketModel.find({ event: event._id, ...LIVE_TICKETS }).select("payment.phone momoPayload.payer.partyId");
   const phones = new Set<string>();
   for (const t of tickets as any[]) {
     const phone = toInternational(t.payment?.phone ?? t.momoPayload?.payer?.partyId);

@@ -45,10 +45,10 @@ describe("the payment ledger's filters, counts and export", () => {
 
   it("counts each status under the other filters, whichever status is shown", async () => {
     const w = await world();
-    const all = { SUCCESSFUL: 2, PENDING: 1, FAILED: 1, EXPIRED: 0 };
+    const all = { SUCCESSFUL: 2, PENDING: 1, FAILED: 1, EXPIRED: 0, REVERSED: 0 };
     expect((await w.list()).body.counts).toEqual(all);
     expect((await w.list("?status=FAILED")).body.counts).toEqual(all);
-    expect((await w.list(`?event=${publicId(w.rumba._id)}&status=PENDING`)).body.counts).toEqual({ SUCCESSFUL: 1, PENDING: 0, FAILED: 1, EXPIRED: 0 });
+    expect((await w.list(`?event=${publicId(w.rumba._id)}&status=PENDING`)).body.counts).toEqual({ SUCCESSFUL: 1, PENDING: 0, FAILED: 1, EXPIRED: 0, REVERSED: 0 });
     expect((await w.list("?provider=lumicash")).body.counts.SUCCESSFUL).toBe(1);
   });
 

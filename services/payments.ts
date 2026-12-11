@@ -2,7 +2,7 @@ import { randomUUID } from "crypto";
 import mongoose from "mongoose";
 import { eventModel } from "../models/events";
 import { paymentModel, PaymentStatuses } from "../models/payments";
-import { ticketModel } from "../models/tickets";
+import { LIVE_TICKETS, ticketModel } from "../models/tickets";
 // Called through the namespace so tests can make ticket issuing fail on demand.
 import * as ticketService from "./tickets";
 import { getProvider } from "./providers/registry";
@@ -80,7 +80,7 @@ export async function countNewLimits(event: any, incoming: any[]): Promise<strin
       .select("refId quantity");
     const refIds = waiting.map((p) => p.refId);
     // A payment part-way through issuing counts by its quantity, so its tickets are not counted as well.
-    const issued = await ticketModel.countDocuments({ event: event._id, "ticketPackage._id": pkg._id, momoRef: { $nin: refIds } });
+    const issued = await ticketModel.countDocuments({ event: event._id, "ticketPackage._id": pkg._id, momoRef: { $nin: refIds }, ...LIVE_TICKETS });
     pkg.sold = waiting.reduce((sum, p) => sum + (p.quantity || 1), issued);
     holding.push(...refIds);
   }
@@ -234,7 +234,7 @@ export async function settlePayment(payment: any, result: StatusResult): Promise
   }
 
   const claimed = await paymentModel.findOneAndUpdate(
-    { refId, status: { $nin: [PaymentStatuses.successful, PaymentStatuses.issuing] } },
+    { refId, status: { $nin: [PaymentStatuses.successful, PaymentStatuses.issuing, PaymentStatuses.reversed] } },
     { $set: { status: PaymentStatuses.issuing, momoPayload: raw } },
     { returnDocument: "after" }
   );
@@ -475,6 +475,8 @@ export async function checkPayment(refId: string): Promise<{ code: number; body:
   if (payment.status === PaymentStatuses.successful) {
     return { code: 200, body: await successfulResponse(payment) };
   }
+  // Told as a failure, which is how any page that asks about it already knows to stop.
+  if (payment.status === PaymentStatuses.reversed) return { code: 200, body: { status: "FAILED", reason: tr("This payment was reversed") } };
   if (payment.status === PaymentStatuses.issuing) {
     // An issuer that crashed mid-issue leaves ISSUING behind; after a grace period anyone may take over.
     const cutoff = new Date(Date.now() - ISSUING_RECLAIM_MINUTES * 60 * 1000);
