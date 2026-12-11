@@ -6,7 +6,7 @@ import { gateBadgeMisses, publicBadgeMisses } from "../middleware/ticketLimits";
 import { badgeModel, badgeScanModel } from "../models/badges";
 import { eventModel } from "../models/events";
 import { seesEveryEvent, ticketScope, workableEventIds } from "../services/access";
-import { badgeView, roleByKey, rolesOf, staffIdFrom, tokenFrom } from "../services/badges";
+import { badgeView, roleOf, staffIdFrom, tokenFrom } from "../services/badges";
 import { readBadgePhoto } from "../services/badgePhotos";
 import { formatDateTime } from "../services/format";
 import { currentLanguage, currentLocale, msg, tr } from "../services/i18n";
@@ -28,14 +28,14 @@ router.get("/check/:token", publicBadgeMisses, async (req, res) => {
   const token = tokenFrom(String(req.params.token));
   const badge: any = token && (await badgeModel.findOne({ token }));
   if (!badge) return res.status(404).send({ errorMessage: tr("Badge not found") });
-  const event: any = await eventModel.findById(badge.event).select("title date location badgeZones");
+  const event: any = await eventModel.findById(badge.event).select("title date location badgeZones badgeRoles");
   res.send({
     valid: badge.status === "active",
     status: badge.status,
     fullName: badge.fullName,
-    roleLabel: rolesOf(event).find((r) => r.key === badge.role)?.label || badge.role,
-    color: rolesOf(event).find((r) => r.key === badge.role)?.color,
-    ink: rolesOf(event).find((r) => r.key === badge.role)?.ink,
+    roleLabel: roleOf(event, badge.role)?.label || badge.role,
+    color: roleOf(event, badge.role)?.color,
+    ink: roleOf(event, badge.role)?.ink,
     event: event ? { title: event.title, date: event.date, location: event.location } : null,
   });
 });

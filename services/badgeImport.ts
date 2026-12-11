@@ -1,5 +1,5 @@
 import { badgeModel } from "../models/badges";
-import { BADGE_ROLES, cleanName, cleanOrganisation } from "./badges";
+import { BADGE_ROLES, BadgeRole, cleanName, cleanOrganisation } from "./badges";
 import { tr } from "./i18n";
 
 export const MAX_IMPORT_ROWS = 500;
@@ -25,13 +25,11 @@ const ROLE_NAMES: Record<string, string[]> = {
   gate: ["gatescanner", "gatescanners", "scanner", "scanners", "gatestaff", "controleur", "controleurs", "controle", "porte", "entree"],
 };
 
-/** The role a cell names, or null. */
-export function roleFrom(cell: string) {
+/** The role a cell names among the event's `roles`, or null. Only the default roles have other ways to be written. */
+export function roleFrom(cell: string, roles: BadgeRole[] = BADGE_ROLES) {
   const f = fold(cell);
   if (!f) return null;
-  return (
-    BADGE_ROLES.find((r) => [r.key, r.label, r.code, ...(ROLE_NAMES[r.key] || [])].some((name) => fold(name) === f)) || null
-  );
+  return roles.find((r) => [r.key, r.label, r.code, ...(ROLE_NAMES[r.key] || [])].some((name) => fold(name) === f)) || null;
 }
 
 /** Splits CSV text into rows of cells: a BOM, quotes, doubled quotes, and commas, semicolons or tabs. */
@@ -89,7 +87,7 @@ const sameKey = (name: string, role: string, org: string) => `${fold(name)}|${ro
  * Reads a CSV of staff and says what would happen to every row, without changing anything: its role,
  * its organisation (In-house when empty), and what is wrong with it, if anything.
  */
-export async function planImport(eventId: any, csv: string): Promise<ImportPlan> {
+export async function planImport(eventId: any, csv: string, roles: BadgeRole[] = BADGE_ROLES): Promise<ImportPlan> {
   if (csv.length > MAX_IMPORT_CHARS) return { rows: [], problem: tr("That file is too big. Split it into parts of up to 500 people") };
   const { rows: cells, delimiter } = parseCsv(csv);
   if (cells.length < 2) return { rows: [], delimiter, problem: tr("The file needs a first row with the column names, then one row for each person") };
@@ -109,12 +107,12 @@ export async function planImport(eventId: any, csv: string): Promise<ImportPlan>
   const rows: ImportRow[] = cells.slice(1).map((cell, i) => {
     const line = i + 2;
     const fullName = cleanName(cell[col.name]);
-    const role = roleFrom(cell[col.role] ?? "");
+    const role = roleFrom(cell[col.role] ?? "", roles);
     const organisation = cleanOrganisation(col.organisation >= 0 ? cell[col.organisation] : "");
     const row: ImportRow = { line, fullName, role: role?.key, roleLabel: role?.label, roleText: (cell[col.role] ?? "").trim(), organisation };
     if (!fullName) row.error = tr("The name is empty");
     else if ((cell[col.name] ?? "").trim().length > 80) row.error = tr("The name is longer than 80 characters");
-    else if (!role) row.error = tr("\"{role}\" is not a role. Use {roles}", { role: row.roleText, roles: BADGE_ROLES.map((r) => tr(r.label)).join(", ") });
+    else if (!role) row.error = tr("\"{role}\" is not a role. Use {roles}", { role: row.roleText, roles: roles.map((r) => tr(r.label)).join(", ") });
     else {
       const key = sameKey(fullName, role.key, organisation);
       if (existing.has(key)) row.error = tr("This person already has a badge for this role");

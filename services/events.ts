@@ -9,6 +9,7 @@ export function publicEvent(doc: any) {
   // Staff badge settings are the organiser's business.
   delete event.badgePrefix;
   delete event.badgeZones;
+  delete event.badgeRoles;
   delete event.badgeCounters;
   event.packages = (event.packages || []).map((pkg: any) => {
     const remaining = typeof pkg.capacity === "number" ? Math.max(0, pkg.capacity - (pkg.sold || 0)) : null;

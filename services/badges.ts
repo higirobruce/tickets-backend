@@ -36,16 +36,34 @@ const TOKEN = new RegExp(`^[${ALPHABET}]{${TOKEN_LENGTH}}$`);
 /** The zones the server sets up by itself: only these are translated; what an organiser typed stays as typed. */
 export const DEFAULT_ZONES = new Set(BADGE_ROLES.flatMap((r) => r.zones));
 
-export const roleByKey = (key: unknown) => BADGE_ROLES.find((r) => r.key === key);
+/** The text colour that reads on a band of this colour. */
+export function inkFor(color: string) {
+  const known = BADGE_ROLES.find((r) => r.color.toLowerCase() === color.toLowerCase());
+  if (known) return known.ink;
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16) / 255);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.55 ? "#2D0A3F" : "#FFFFFF";
+}
 
-/** The roles of an event with the zones its organiser chose in place of the defaults. */
-export function rolesOf(event: { badgeZones?: any } | null | undefined) {
+type WithRoles = { badgeZones?: any; badgeRoles?: any } | null | undefined;
+
+/**
+ * The roles of an event. The organiser's own list when they have made one; otherwise the default roles
+ * with the zones they chose in place of the defaults.
+ */
+export function rolesOf(event: WithRoles): BadgeRole[] {
+  const own = event?.badgeRoles;
+  if (Array.isArray(own) && own.length) {
+    return own.map((r: any) => ({ key: r.key, label: r.label, code: r.code, color: r.color, ink: r.ink || inkFor(r.color), zones: Array.isArray(r.zones) ? r.zones : [] }));
+  }
   const custom = event?.badgeZones || {};
   return BADGE_ROLES.map((role) => ({ ...role, zones: Array.isArray(custom[role.key]) ? custom[role.key] : role.zones }));
 }
 
+/** The role with this key in this event, or undefined. */
+export const roleOf = (event: WithRoles, key: unknown) => (typeof key === "string" ? rolesOf(event).find((r) => r.key === key) : undefined);
+
 /** The zones one badge opens: its own if set, else its role's for the event. */
-export function zonesOf(badge: { role: string; zones?: string[] | null }, event: { badgeZones?: any } | null | undefined) {
+export function zonesOf(badge: { role: string; zones?: string[] | null }, event: WithRoles) {
   if (badge.zones?.length) return badge.zones;
   return rolesOf(event).find((r) => r.key === badge.role)?.zones || [];
 }
@@ -129,7 +147,7 @@ export const cleanOrganisation = (value: unknown) => {
 
 /** Makes the badge: a staff ID in its role's numbering and a fresh code. */
 export async function createBadge(event: any, input: NewBadge, by?: string) {
-  const role = roleByKey(input.role)!;
+  const role = roleOf(event, input.role)!;
   const staffId = await nextStaffId(event, role);
   return badgeModel.create({
     event: event._id,

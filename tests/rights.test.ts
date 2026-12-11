@@ -62,6 +62,8 @@ const ROUTES: Record<string, Access> = {
 
   "GET /events/:id/badge-setup": ["events.manage"],
   "PUT /events/:id/badge-zones": ["events.manage"],
+  "PUT /events/:id/badge-roles": ["events.manage"],
+  "POST /events/:id/badge-roles/copy": ["events.manage"],
   "POST /events/:id/badges": ["events.manage"],
   "POST /events/:id/badges/import": ["events.manage"],
   "GET /events/:id/badges": ["events.manage"],

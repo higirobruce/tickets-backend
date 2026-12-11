@@ -9,8 +9,11 @@ import { userModel } from "../models/users";
 import { loadManagedEvent } from "../services/managedEvent";
 import {
   BADGE_ROLES, badgeLink, badgeView, cleanName, cleanOrganisation, cleanZones, createBadge, newBadgeToken, nextStaffId,
-  prefixFor, roleByKey, rolesOf, zonesOf,
+  prefixFor, roleOf, rolesOf, zonesOf,
 } from "../services/badges";
+import { MAX_ROLES, MAX_ROLE_LABEL, ROLE_COLORS, mergeRoles, planRoles, saveRoles } from "../services/badgeRoles";
+import { findEvent } from "../controllers/controllerEvents";
+import { canManageEvent } from "../services/access";
 import { MAX_IMPORT_ROWS, planImport } from "../services/badgeImport";
 import { MAX_PHOTO_BYTES, deleteBadgePhoto, saveBadgePhoto } from "../services/badgePhotos";
 import { renderBadges } from "../services/badgePdf";
@@ -35,10 +38,10 @@ async function loadBadge(req: Request, res: Response, event: any) {
 }
 
 /** Counts of badges by role and status, for the header of the page. */
-async function counts(eventId: any) {
-  const rows = await badgeModel.aggregate([{ $match: { event: eventId } }, { $group: { _id: { role: "$role", status: "$status" }, n: { $sum: 1 } } }]);
+async function counts(event: any) {
+  const rows = await badgeModel.aggregate([{ $match: { event: event._id } }, { $group: { _id: { role: "$role", status: "$status" }, n: { $sum: 1 } } }]);
   const by: Record<string, { active: number; revoked: number }> = {};
-  for (const role of BADGE_ROLES) by[role.key] = { active: 0, revoked: 0 };
+  for (const role of rolesOf(event)) by[role.key] = { active: 0, revoked: 0 };
   for (const r of rows) if (by[r._id.role]) by[r._id.role][r._id.status as "active" | "revoked"] = r.n;
   return by;
 }
@@ -48,7 +51,10 @@ const setup = async (event: any) => ({
   prefix: event.badgePrefix || prefixFor(event),
   roles: rolesOf(event),
   defaults: Object.fromEntries(BADGE_ROLES.map((r) => [r.key, r.zones])),
-  counts: await counts(event._id),
+  counts: await counts(event),
+  /** Whether the organiser has made the list their own, and what they may choose from. */
+  custom: Array.isArray(event.badgeRoles) && event.badgeRoles.length > 0,
+  limits: { roles: MAX_ROLES, label: MAX_ROLE_LABEL, colors: ROLE_COLORS },
 });
 
 router.get("/badge-setup", ...guard, async (req, res) => {
@@ -64,14 +70,42 @@ router.put("/badge-zones", ...guard, async (req, res) => {
   const given = req.body?.zones;
   if (!given || typeof given !== "object" || Array.isArray(given)) return res.status(400).send({ errorMessage: tr("Send the zones for each role") });
   const next: Record<string, string[]> = { ...(event.badgeZones || {}) };
+  const own = rolesOf(event);
   for (const [key, value] of Object.entries(given)) {
     const zones = cleanZones(value);
-    if (!roleByKey(key) || !zones) return res.status(400).send({ errorMessage: tr("\"{key}\" is not a role, or its zones are not a list", { key }) });
+    if (!own.some((r) => r.key === key) || !zones) return res.status(400).send({ errorMessage: tr("\"{key}\" is not a role, or its zones are not a list", { key }) });
     next[key] = zones;
   }
-  event.badgeZones = next;
-  event.markModified("badgeZones");
-  await event.save();
+  if (event.badgeRoles?.length) await saveRoles(event, own.map((r) => ({ ...r, zones: next[r.key] ?? r.zones })));
+  else {
+    event.badgeZones = next;
+    event.markModified("badgeZones");
+    await event.save();
+  }
+  res.send(await setup(event));
+});
+
+/** The event's whole list of roles: names, codes, colours and zones. A role with badges cannot be left out. */
+router.put("/badge-roles", ...guard, async (req, res) => {
+  const event: any = await loadManagedEvent(req, res, "events.manage");
+  if (!event) return;
+  const plan = await planRoles(event, req.body?.roles);
+  if ("error" in plan) return res.status(400).send({ errorMessage: plan.error });
+  await saveRoles(event, plan.roles);
+  res.send(await setup(event));
+});
+
+/** Brings the roles of another event the caller manages into this one. Nothing here is taken away. */
+router.post("/badge-roles/copy", ...guard, async (req, res) => {
+  const event: any = await loadManagedEvent(req, res, "events.manage");
+  if (!event) return;
+  const from: any = typeof req.body?.from === "string" ? await findEvent(req.body.from) : null;
+  if (!from) return res.status(404).send({ errorMessage: tr("Event not found") });
+  if (String(from._id) === String(event._id)) return res.status(400).send({ errorMessage: tr("Choose another event to copy from") });
+  if (!canManageEvent(req.user!, from, "events.manage")) return res.status(403).send({ errorMessage: tr("You do not manage this event") });
+  const merged = mergeRoles(event, from);
+  if ("error" in merged) return res.status(400).send({ errorMessage: merged.error });
+  await saveRoles(event, merged.roles);
   res.send(await setup(event));
 });
 
@@ -81,7 +115,7 @@ router.post("/badges", ...guard, async (req, res) => {
   if (!event) return;
   const fullName = cleanName(req.body?.fullName);
   if (!fullName) return res.status(400).send({ errorMessage: tr("Enter the person's full name") });
-  if (!roleByKey(req.body?.role)) return res.status(400).send({ errorMessage: tr("Choose a role: {roles}", { roles: BADGE_ROLES.map((r) => tr(r.label)).join(", ") }) });
+  if (!roleOf(event, req.body?.role)) return res.status(400).send({ errorMessage: tr("Choose a role: {roles}", { roles: rolesOf(event).map((r) => tr(r.label)).join(", ") }) });
   const zones = req.body?.zones == null ? null : cleanZones(req.body.zones);
   if (req.body?.zones != null && !zones) return res.status(400).send({ errorMessage: tr("Zones must be a list") });
   const badge = await createBadge(event, { fullName, role: req.body.role, organisation: req.body.organisation, zones }, req.user!._id);
@@ -96,7 +130,7 @@ router.post("/badges/import", ...guard, async (req, res) => {
   const event = await loadManagedEvent(req, res, "events.manage");
   if (!event) return;
   if (typeof req.body?.csv !== "string") return res.status(400).send({ errorMessage: tr("Send the file's text as csv") });
-  const plan = await planImport(event._id, req.body.csv);
+  const plan = await planImport(event._id, req.body.csv, rolesOf(event));
   if (plan.problem) return res.status(400).send({ errorMessage: plan.problem });
   const ok = plan.rows.filter((r) => !r.error);
   if (req.body.dryRun) return res.send({ ...plan, valid: ok.length, errors: plan.rows.length - ok.length, max: MAX_IMPORT_ROWS });
@@ -111,7 +145,7 @@ router.get("/badges", ...guard, async (req, res) => {
   const event: any = await loadManagedEvent(req, res, "events.manage");
   if (!event) return;
   const filter: any = { event: event._id };
-  if (roleByKey(req.query.role)) filter.role = req.query.role;
+  if (roleOf(event, req.query.role)) filter.role = req.query.role;
   if (req.query.status === "active" || req.query.status === "revoked") filter.status = req.query.status;
   const text = searchText(req.query.q);
   if (text) filter.$or = [{ fullName: contains(text) }, { staffId: contains(text) }, { organisation: contains(text) }];
@@ -145,7 +179,7 @@ router.get("/badges/scans", ...guard, async (req, res) => {
   res.send({
     scans: scans.map((s: any) => {
       const b: any = badgeOf.get(String(s.badge));
-      return { _id: s._id, at: s.at, result: s.result, name: b?.fullName, staffId: b?.staffId, roleLabel: roleByKey(b?.role)?.label, by: personOf.get(String(s.scannedBy)) };
+      return { _id: s._id, at: s.at, result: s.result, name: b?.fullName, staffId: b?.staffId, roleLabel: roleOf(event, b?.role)?.label, by: personOf.get(String(s.scannedBy)) };
     }),
     total, page, pages, size,
   });
@@ -158,7 +192,7 @@ router.post("/badges/pdf", ...guard, async (req, res) => {
   const layout = req.body?.layout === "sheet" ? "sheet" : "single";
   const filter: any = { event: event._id, status: req.body?.includeRevoked ? { $in: ["active", "revoked"] } : "active" };
   if (Array.isArray(req.body?.ids) && req.body.ids.length) filter._id = { $in: req.body.ids.filter((id: unknown) => mongoose.Types.ObjectId.isValid(String(id))) };
-  if (roleByKey(req.body?.role)) filter.role = req.body.role;
+  if (roleOf(event, req.body?.role)) filter.role = req.body.role;
   const text = searchText(req.body?.q);
   if (text) filter.$or = [{ fullName: contains(text) }, { staffId: contains(text) }, { organisation: contains(text) }];
   const badges = await badgeModel.find(filter).sort({ role: 1, createdAt: 1, _id: 1 }).limit(MAX_PDF_BADGES + 1);
@@ -212,7 +246,7 @@ router.put("/badges/:badgeId", ...guard, async (req, res) => {
   }
   let replaced = false;
   if (req.body?.role !== undefined && req.body.role !== badge.role) {
-    const role = roleByKey(req.body.role);
+    const role = roleOf(event, req.body.role);
     if (!role) return res.status(400).send({ errorMessage: tr("Choose a role from the list") });
     badge.role = role.key;
     badge.staffId = await nextStaffId(event, role);
