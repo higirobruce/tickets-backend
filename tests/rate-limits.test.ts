@@ -102,6 +102,24 @@ describe("rate limits", () => {
     for (let i = 0; i < 70; i++) expect((await scan(two.token, "M2222222")).status).toBe(409); // already used is not a guess
   });
 
+  it("lets one address create three accounts an hour, and all addresses fifteen", async () => {
+    let made = 0;
+    const signUp = (ip: string, email = `new${made++}@example.com`) =>
+      api().post("/users/register").set(via(ip)).send({ firstName: "A", email, password: "pw-123456" });
+    const first = "198.51.100.1";
+    // A form sent back with a mistake does not count.
+    for (let i = 0; i < 5; i++) expect((await signUp(first, "not-an-address")).status).toBe(400);
+    for (let i = 0; i < 3; i++) expect((await signUp(first)).status).toBe(201);
+    const blocked = await signUp(first);
+    expect(blocked.status).toBe(429);
+    expect(blocked.body.errorMessage).toMatch(/Too many sign-ups/);
+
+    // Changing address only goes so far. The two organisers signed up earlier in this file count too.
+    let accepted = 0;
+    for (let i = 2; i < 30; i++) if ((await signUp(`198.51.100.${i}`)).status === 201) accepted++;
+    expect(accepted).toBe(15 - 3 - 2);
+  });
+
   it("limits logging in hard, but not an organiser managing their team", async () => {
     const ip = via("203.0.113.9");
     for (let i = 0; i < 40; i++) expect((await api().get("/users/staff").set(ip)).status).toBe(401);
