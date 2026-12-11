@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { api, registerOrganiser, seedEvent } from "./helpers";
 import { userModel } from "../models/users";
 import { removeSignups, waitingSignups } from "../services/signups";
@@ -34,6 +34,52 @@ describe("false sign-ups", () => {
     expect(res.status).toBe(201);
     expect(res.body).toEqual({ loggedIn: false, message: expect.stringMatching(/awaiting approval/) });
     expect(await userModel.countDocuments()).toBe(0);
+  });
+
+  describe("robot check", () => {
+    const answer = (ok: boolean) => vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ success: ok })));
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+    });
+
+    it("does nothing while no secret key is set", async () => {
+      const spy = answer(false);
+      expect((await signUp("nokey@example.com")).status).toBe(201);
+      expect(spy).not.toHaveBeenCalled();
+    });
+
+    it("refuses a form with no token, or a token Cloudflare does not accept", async () => {
+      vi.stubEnv("TURNSTILE_SECRET_KEY", "secret");
+      const spy = answer(false);
+      const none = await signUp("none@example.com");
+      expect(none.status).toBe(400);
+      expect(none.body.captcha).toBe(true);
+      expect(spy).not.toHaveBeenCalled();
+      const bad = await signUp("bad@example.com", { captcha: "forged" });
+      expect(bad.status).toBe(400);
+      expect(bad.body.captcha).toBe(true);
+      expect(await userModel.countDocuments()).toBe(0);
+    });
+
+    it("creates the account when Cloudflare accepts the token, sending the secret and the token", async () => {
+      vi.stubEnv("TURNSTILE_SECRET_KEY", "secret");
+      const spy = answer(true);
+      expect((await signUp("human@example.com", { captcha: "good-token" })).status).toBe(201);
+      const [url, init] = spy.mock.calls[0] as [string, RequestInit];
+      expect(url).toMatch(/challenges\.cloudflare\.com/);
+      const sent = new URLSearchParams(String(init.body));
+      expect(sent.get("secret")).toBe("secret");
+      expect(sent.get("response")).toBe("good-token");
+      expect(await userModel.countDocuments({ email: "human@example.com" })).toBe(1);
+    });
+
+    it("lets people sign up when Cloudflare cannot be reached", async () => {
+      vi.stubEnv("TURNSTILE_SECRET_KEY", "secret");
+      vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"));
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      expect((await signUp("outage@example.com", { captcha: "token" })).status).toBe(201);
+    });
   });
 
   it("removes only sign-ups still waiting since the day given", async () => {
