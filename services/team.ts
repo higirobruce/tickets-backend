@@ -11,11 +11,14 @@ export const TEAM_ROLES = ["staff", "agent"];
  * password, so a platform user needs, besides the team, the right to what that account does.
  */
 export function mayManage(user: { role: string; rights?: string[] }, kind: string) {
-  // An organiser's member adds only gate staff, and only with the scanning right: agents belong to the platform.
-  if (user.role === "member") return kind !== "agent" && holds(user, "team.manage") && holds(user, "scan");
+  // An organiser's member adds gate staff with the scanning right, and agents with the right to manage the organiser's points of sale and merchant codes.
+  if (user.role === "member") return holds(user, "team.manage") && holds(user, kind === "agent" ? "merchants.manage" : "scan");
   if (user.role !== "platform") return true; // admins, and organisers with their own gate staff
   return can(user, "team.manage") && can(user, kind === "agent" ? "desk" : "scan");
 }
+
+/** The kinds of account an organiser, or one of their people, sees on their team: agents only with the right to their sales points. */
+export const teamRolesOf = (user: { role: string; rights?: string[] }) => (user.role === "member" && !holds(user, "merchants.view") ? ["staff"] : TEAM_ROLES);
 
 /**
  * The event ids in `ids` when every one exists, and belongs to `owner` when one is given.

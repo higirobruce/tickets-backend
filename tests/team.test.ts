@@ -71,9 +71,11 @@ describe("gate staff work only on their assigned events", () => {
     }
     expect(await reach(gate.token)).toEqual([1]);
     // Naming another organiser does not move the account there.
-    const sneaky = await add(one.token, "sneaky@example.com", { organiser: "5f0000000000000000000001", role: "agent" });
+    const sneaky = await add(one.token, "sneaky@example.com", { organiser: "5f0000000000000000000001" });
     expect(sneaky.res.body.role).toBe("staff");
     expect(sneaky.res.body.organiser).toBe(one.user._id);
+    // An agent needs a point of sale and merchant codes of the organiser's own.
+    expect((await add(one.token, "agent@example.com", { role: "agent", phoneNumber: { countryCode: "257", phone: "79000100" } })).res.status).toBe(400);
   });
 
   it("an organiser sees and changes their own gate staff only, never agents", async () => {

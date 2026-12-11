@@ -57,7 +57,7 @@ describe("an organiser adding their own people", () => {
       mail.reset();
       expect((await add({ rights: [] })).status).toBe(400);
       expect((await add({ rights: ["everything"] })).status).toBe(400);
-      for (const platform of ["organisers.view", "organisers.manage", "payments.view", "payments.manage", "merchants.view", "desk"]) {
+      for (const platform of ["organisers.view", "organisers.manage", "payments.view", "payments.manage", "desk"]) {
         expect((await add({ rights: [platform] })).status, platform).toBe(400);
       }
       expect((await add({ email: "ONE@example.com" })).status).toBe(409);
@@ -210,7 +210,7 @@ describe("what a member of an organiser can do", () => {
     expect(await open()).toBe(401);
   });
 
-  it("adds gate staff for the organiser only with the team and scanning rights, never agents, never for others", async () => {
+  it("adds gate staff for the organiser only with the team and scanning rights, no agents without the sales right, never for others", async () => {
     const { one, two, foreign } = await world();
     const person = await addPerson(one.token, { rights: ["events.view", "team.view", "team.manage"] });
     const staffBody = (email: string, over: object = {}) => ({ firstName: "Gate", email, password: "pw-123456", events: [], ...over });
@@ -221,17 +221,16 @@ describe("what a member of an organiser can do", () => {
     const made = await add("gate1@example.com");
     expect(made.status).toBe(201);
     expect(String((await userModel.findOne({ email: "gate1@example.com" }) as any).organiser)).toBe(dbId(one.user._id));
-    // Another organiser's event cannot be assigned, and an agent cannot be added.
+    // Another organiser's event cannot be assigned, and an agent needs the right to the sales points too (tests/sales-owners.test.ts).
     expect((await add("gate2@example.com", { events: [foreign._id] })).status).toBe(400);
-    const agent = await add("agent1@example.com", { role: "agent" });
-    expect((await userModel.findOne({ email: "agent1@example.com" }) as any)?.role ?? "staff").toBe("staff");
-    expect(agent.status).toBe(201);
+    expect((await add("agent1@example.com", { role: "agent" })).status).toBe(403);
+    expect(await userModel.countDocuments({ email: "agent1@example.com" })).toBe(0);
 
     // They see and change their organiser's gate staff, and nobody else's.
     const others = await api().post("/users/staff").set(bearer(two.token)).send(staffBody("theirs@example.com"));
     expect(others.status).toBe(201);
     const list = (await api().get("/users/staff").set(bearer(person.token))).body.map((m: any) => m.email).sort();
-    expect(list).toEqual(["agent1@example.com", "gate1@example.com"]);
+    expect(list).toEqual(["gate1@example.com"]);
     expect((await api().put(`/users/staff/${others.body._id}/profile`).set(bearer(person.token)).send({ firstName: "X" })).status).toBe(404);
     expect((await api().post(`/users/staff/${others.body._id}/password`).set(bearer(person.token)).send({})).status).toBe(404);
     expect((await api().delete(`/users/staff/${others.body._id}`).set(bearer(person.token))).status).toBe(404);

@@ -5,6 +5,8 @@ export const merchantSchema = new mongoose.Schema(
   {
     code: { type: String, required: true, unique: true },
     name: { type: String, required: true },
+    /** The organiser whose events it is for. Absent on those made before organisers kept their own: the platform's, shown on every event until an admin assigns them. */
+    organiser: { type: mongoose.Types.ObjectId, ref: "users", index: true },
   },
   { timestamps: true }
 );
@@ -16,6 +18,8 @@ export const pointOfSaleSchema = new mongoose.Schema(
   {
     name: { type: String, required: true },
     address: { type: String, required: true },
+    /** As on a merchant: absent means the platform's, shown on every event until assigned. */
+    organiser: { type: mongoose.Types.ObjectId, ref: "users", index: true },
   },
   { timestamps: true }
 );

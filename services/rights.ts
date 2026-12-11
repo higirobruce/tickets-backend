@@ -40,8 +40,8 @@ const NEEDS: Partial<Record<Right, Right[]>> = {
 };
 
 /**
- * What an organiser can give their own people: about their own events only. Organisers, merchants and the
- * merchant desk are the platform's.
+ * What an organiser can give their own people: about their own events only, and their own points of sale and
+ * merchant codes. Organisers and the merchant desk are the platform's.
  */
 export const MEMBER_RIGHTS: readonly Right[] = [
   "events.view",
@@ -50,6 +50,8 @@ export const MEMBER_RIGHTS: readonly Right[] = [
   "attendees.manage",
   "team.view",
   "team.manage",
+  "merchants.view",
+  "merchants.manage",
   "revenue",
   "complimentary",
   "messages",

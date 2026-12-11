@@ -12,7 +12,7 @@ import { approvePayment, rejectPayment, normaliseTransactionId } from "../servic
 import { normaliseQuantity, startPayment } from "../services/payments";
 import { ticketRef } from "../services/ticketCodes";
 import { EMAIL_NEEDED, validEmail } from "../services/email";
-import { merchantList, merchantView } from "../services/merchantProfiles";
+import { allMerchants, merchantView } from "../services/merchantProfiles";
 import { contains, digitsOf, pageOf, searchText } from "../services/paging";
 import { fail } from "./routePayments";
 import { msg, tr, trNumber } from "../services/i18n";
@@ -40,7 +40,7 @@ async function scopeOf(user: AuthUser) {
 
 /** The codes the caller may record payments to, and where an agent sells. */
 router.get("/desk", async (req, res) => {
-  if (seesEveryEvent(req.user!, "desk")) return res.send({ merchants: await merchantList() });
+  if (seesEveryEvent(req.user!, "desk")) return res.send({ merchants: await allMerchants() });
   const [merchants, me] = await Promise.all([
     merchantModel.find({ _id: { $in: req.user!.merchants || [] } }).sort({ name: 1, _id: 1 }),
     userModel.findById(req.user!._id).select("pointOfSale"),

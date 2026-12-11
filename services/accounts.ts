@@ -29,7 +29,7 @@ export async function blockedReason(account: { status?: string | null; role?: st
   const own = statusOf(account);
   if (own !== "active") return own;
   if (account.role === "member" && !account.organiser) return "organiser"; // a member with no organiser works for nobody
-  if ((account.role === "staff" || account.role === "member") && account.organiser) {
+  if ((account.role === "staff" || account.role === "member" || account.role === "agent") && account.organiser) {
     const organiser = await userModel.findById(account.organiser).select("status");
     if (!organiser || statusOf(organiser) !== "active") return "organiser";
   }

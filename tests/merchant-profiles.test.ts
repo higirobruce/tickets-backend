@@ -21,8 +21,8 @@ async function world() {
   const admin = await registerAndLogin("admin@example.com");
   const owner = await registerOrganiser();
   const as = bearer(admin.token);
-  const merchant = async (code: string, name: string) => (await api().post("/admin/merchants").set(as).send({ code, name })).body;
-  const place = (await api().post("/admin/points-of-sale").set(as).send({ name: "Zanzi Bar", address: "Bujumbura, AVE 18 Kabezi" })).body;
+  const merchant = async (code: string, name: string) => (await api().post("/admin/merchants").set(as).send({ code, name, organiser: owner.user._id })).body;
+  const place = (await api().post("/admin/points-of-sale").set(as).send({ name: "Zanzi Bar", address: "Bujumbura, AVE 18 Kabezi", organiser: owner.user._id })).body;
   const lake = await merchant("111111", "Lake Ltd");
   const hill = await merchant("222222", "Hill Ltd");
   const make = async (title: string) => (await api().post("/events").set(bearer(owner.token))
@@ -51,11 +51,11 @@ describe("merchants and points of sale", () => {
   it("can be added, changed and listed, and a code is used once", async () => {
     const w = await world();
     expect(w.lake).toMatchObject({ code: "111111", name: "Lake Ltd", agents: 0 });
-    expect((await api().post("/admin/merchants").set(w.as).send({ code: "111111", name: "Again" })).status).toBe(409);
-    for (const body of [{ code: "1", name: "X" }, { code: "333333", name: " " }, { code: { $ne: null }, name: "X" }]) {
+    expect((await api().post("/admin/merchants").set(w.as).send({ code: "111111", name: "Again", organiser: w.owner.user._id })).status).toBe(409);
+    for (const body of [{ code: "1", name: "X", organiser: w.owner.user._id }, { code: "333333", name: " ", organiser: w.owner.user._id }, { code: { $ne: null }, name: "X", organiser: w.owner.user._id }]) {
       expect((await api().post("/admin/merchants").set(w.as).send(body)).status).toBe(400);
     }
-    expect((await api().post("/admin/points-of-sale").set(w.as).send({ name: "Kiosk" })).status).toBe(400);
+    expect((await api().post("/admin/points-of-sale").set(w.as).send({ name: "Kiosk", organiser: w.owner.user._id })).status).toBe(400);
     const changed = await api().put(`/admin/merchants/${w.lake._id}`).set(w.as).send({ code: "11 11 99", name: "Lake Shore Ltd" });
     expect(changed.body).toMatchObject({ code: "111199", name: "Lake Shore Ltd" });
     expect((await api().get("/admin/merchants").set(w.as)).body.map((m: any) => m.name)).toEqual(["Hill Ltd", "Lake Shore Ltd"]);
@@ -100,7 +100,8 @@ describe("an agent's point of sale and merchant codes", () => {
     expect((await move(agent._id, { pointOfSale: w.place._id, merchants: [w.hill._id] })).status).toBe(200);
     expect((await move(agent._id, { pointOfSale: w.place._id, merchants: [] })).status).toBe(400);
     expect((await move(gate._id, { pointOfSale: w.place._id, merchants: [w.hill._id] })).status).toBe(404);
-    expect((await move(agent._id, {}, bearer(w.owner.token))).status).toBe(403);
+    // The agent belongs to the organiser now, who may move them, but only among their own records.
+    expect((await move(agent._id, {}, bearer(w.owner.token))).status).toBe(400);
     const desk = (await api().get("/agent/desk").set(bearer(await login("a@example.com")))).body;
     expect(desk).toMatchObject({ merchants: [{ code: "222222" }], pointOfSale: { name: "Zanzi Bar" } });
   });

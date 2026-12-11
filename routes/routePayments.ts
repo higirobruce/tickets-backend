@@ -1,5 +1,7 @@
 import { Router, Request, Response, NextFunction } from "express";
 import { paymentModel } from "../models/payments";
+import { eventModel } from "../models/events";
+import { isObjectId } from "../services/slugs";
 import { enabledProviders, getProvider } from "../services/providers/registry";
 import { ProviderError } from "../services/providers/types";
 import { phoneCountries } from "../services/sms/routes";
@@ -31,7 +33,10 @@ export function fail(res: Response, next: NextFunction, err: unknown) {
 router.get("/providers", async (req, res, next) => {
   try {
     if (!onlinePayments()) return res.send([]);
-    const merchants = await merchantList();
+    // The codes of the organiser whose event it is, and the platform's. Without an event, only the platform's.
+    const named = String(req.query.event ?? "");
+    const event: any = isObjectId(named) ? await eventModel.findById(named).select("owner") : null;
+    const merchants = await merchantList(event?.owner);
     // Merchant codes are offered while there is a merchant, whatever else is switched on.
     const offered = enabledProviders().filter((p) => p.id !== "merchant");
     if (merchants.length) offered.push(getProvider("merchant")!);

@@ -401,7 +401,7 @@ export async function startPayment(r: StartRequest): Promise<{ code: number; bod
   let transactionId: string | null = null;
   let merchant: Awaited<ReturnType<typeof paidMerchant>> = null;
   if (provider.id === "merchant") {
-    merchant = await paidMerchant(r.merchantId);
+    merchant = await paidMerchant(r.merchantId, event.owner);
     if (!merchant) return badRequest(tr("Choose the merchant code that was paid"));
     transactionId = normaliseTransactionId(r.transactionId);
     if (!transactionId) return badRequest(tr("Enter the transaction ID from your payment message"));

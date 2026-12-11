@@ -15,9 +15,10 @@ import { emailAdminsNewSignup, emailConfigured, emailPasswordChanged, emailPassw
 import sendMessage from "../services/sms";
 import { webUrl } from "../services/tickets";
 import { AccountStatus, BLOCKED_MESSAGES, accountPhone, blockedReason, statusOf, textOf } from "../services/accounts";
-import { TEAM_ROLES, assignableEvents, mayManage } from "../services/team";
+import { TEAM_ROLES, assignableEvents, mayManage, teamRolesOf } from "../services/team";
+import { eventModel } from "../models/events";
 import { ownerOf } from "../services/access";
-import { agentAssignment } from "../services/merchantProfiles";
+import { agentAssignment } from "../services/salesOwners";
 import { readNewPassword, setPasswordFor } from "../services/passwords";
 
 const RESET_TTL_MS = 60 * 60 * 1000;
@@ -110,18 +111,19 @@ const allEventsOf = (value: unknown) => (value === undefined ? false : typeof va
 
 const NEEDS_DESK = msg("To manage agents you also need the right to confirm merchant payments");
 const NEEDS_SCAN = msg("To manage gate staff you also need the right to scan tickets");
+const NEEDS_SALES = msg("To manage agents you also need the right to manage points of sale and merchants");
 
 /** Answers 403 and returns false when the caller may not manage this kind of account. */
 function mayManageKind(req: Request, res: Response, kind: string) {
   if (mayManage(req.user!, kind)) return true;
-  res.status(403).send({ errorMessage: tr(kind === "agent" ? NEEDS_DESK : NEEDS_SCAN) });
+  res.status(403).send({ errorMessage: tr(kind === "agent" ? (req.user!.role === "member" ? NEEDS_SALES : NEEDS_DESK) : NEEDS_SCAN) });
   return false;
 }
 
 /** The team: an organiser's own gate staff, also for their members; for the platform every gate account and agent. */
 router.get("/staff", ensureUserAuthorized, allowOwn(["team.view"], "organiser"), async (req, res) => {
   const owner = ownerOf(req.user!);
-  const filter: Record<string, unknown> = !owner ? { role: { $in: TEAM_ROLES } } : { role: "staff", organiser: owner };
+  const filter: Record<string, unknown> = !owner ? { role: { $in: TEAM_ROLES } } : { role: { $in: teamRolesOf(req.user!) }, organiser: owner };
   const members = await userModel.find(filter).select("-password -salt -reset -statusHistory").sort({ createdAt: 1 });
   const organisers = await userModel.find({ _id: { $in: members.map((m) => m.organiser).filter(Boolean) } }).select("organisation firstName");
   const names = new Map(organisers.map((o) => [String(o._id), o.organisation || o.firstName]));
@@ -129,28 +131,29 @@ router.get("/staff", ensureUserAuthorized, allowOwn(["team.view"], "organiser"),
 });
 
 /**
- * Adds a gate account (organiser or admin) or an agent (admin only), assigned to the events given.
- * An organiser's staff can be assigned to that organiser's events only.
+ * Adds a gate account or an agent, assigned to the events given. An organiser's can be assigned to that
+ * organiser's events only, and an organiser's agent works at their own point of sale with their own merchant codes.
  */
 router.post("/staff", ensureUserAuthorized, allowOwn(["team.manage"], "organiser"), async (req, res) => {
   const owner = ownerOf(req.user!);
-  const platform = !owner;
-  const role = platform && req.body?.role === "agent" ? "agent" : "staff";
+  const role = req.body?.role === "agent" ? "agent" : "staff";
   if (!mayManageKind(req, res, role)) return;
-  const organiser = owner ? owner : role === "staff" && req.body?.organiser ? String(req.body.organiser) : undefined;
+  // Buyers call agents, so each is added with a number.
+  if (role === "agent" && !isPhone(req.body?.phoneNumber)) return res.status(400).send({ errorMessage: tr(AGENT_PHONE) });
+  // An agent is created at a point of sale, with the merchant codes they handle; those say whose agent they are.
+  let desk: { pointOfSale: string; merchants: string[] } | undefined;
+  let organiser = owner ? owner : role === "staff" && req.body?.organiser ? String(req.body.organiser) : undefined;
+  if (role === "agent") {
+    const assignment = await agentAssignment(req.body, owner);
+    if ("error" in assignment) return res.status(400).send({ errorMessage: assignment.error });
+    const { organiser: boss, ...records } = assignment;
+    desk = records;
+    organiser = boss;
+  }
   const events = await assignableEvents(req.body?.events ?? [], organiser);
   if (!events) return res.status(400).send({ errorMessage: tr(CHOOSE_EVENTS) });
   const all = allEventsOf(req.body?.allEvents);
   if (all === null) return res.status(400).send({ errorMessage: tr(ALL_EVENTS) });
-  // Buyers call agents, so each is added with a number.
-  if (role === "agent" && !isPhone(req.body?.phoneNumber)) return res.status(400).send({ errorMessage: tr(AGENT_PHONE) });
-  // An agent is created at a point of sale, with the merchant codes they handle.
-  let desk: { pointOfSale: string; merchants: string[] } | undefined;
-  if (role === "agent") {
-    const assignment = await agentAssignment(req.body);
-    if ("error" in assignment) return res.status(400).send({ errorMessage: assignment.error });
-    desk = assignment;
-  }
   const result = await createAccount(req.body, role, organiser, "active", events, all, desk);
   res.status(result.status).send(result.status === 201 ? publicUser(result.body) : result.body);
 });
@@ -160,7 +163,7 @@ async function teamMember(req: Request) {
   const id = String(req.params.id);
   if (!mongoose.Types.ObjectId.isValid(id)) return null;
   const owner = ownerOf(req.user!);
-  const filter: any = !owner ? { _id: id, role: { $in: TEAM_ROLES } } : { _id: id, role: "staff", organiser: owner };
+  const filter: any = !owner ? { _id: id, role: { $in: TEAM_ROLES } } : { _id: id, role: { $in: teamRolesOf(req.user!) }, organiser: owner };
   return userModel.findOne(filter);
 }
 
@@ -184,17 +187,25 @@ router.put("/staff/:id/events", ensureUserAuthorized, allowOwn(["team.manage"], 
 });
 
 /** Moves an agent to another point of sale, or changes their merchant codes or phone number. */
-router.put("/staff/:id/desk", ensureUserAuthorized, allow(["team.manage"]), async (req, res) => {
+router.put("/staff/:id/desk", ensureUserAuthorized, allowOwn(["team.manage"], "organiser"), async (req, res) => {
   const member = await teamMember(req);
   if (!member || member.role !== "agent") return res.status(404).send({ errorMessage: tr("Agent not found") });
   if (!mayManageKind(req, res, "agent")) return;
   const { phoneNumber } = req.body || {};
   if (phoneNumber !== undefined && !isPhone(phoneNumber)) return res.status(400).send({ errorMessage: tr(AGENT_PHONE) });
-  const assignment = await agentAssignment(req.body);
+  const assignment = await agentAssignment(req.body, ownerOf(req.user!), member.organiser ? String(member.organiser) : null);
   if ("error" in assignment) return res.status(400).send({ errorMessage: assignment.error });
+  const { organiser, ...records } = assignment;
   const number = phoneNumber && { countryCode: String(phoneNumber.countryCode), phone: String(phoneNumber.phone) };
-  await userModel.updateOne({ _id: member._id }, { $set: { ...assignment, ...(number && { phoneNumber: number }) } });
-  res.send({ ...assignment, ...(number && { phoneNumber: number }) });
+  const set: Record<string, unknown> = { ...records, ...(number && { phoneNumber: number }) };
+  // An agent of nobody who now works with one organiser's records becomes theirs, with only that organiser's events.
+  if (organiser && !member.organiser) {
+    const own = await eventModel.find({ owner: organiser }).distinct("_id");
+    set.organiser = organiser;
+    set.events = (member.events || []).filter((e: any) => own.some((o: any) => String(o) === String(e)));
+  }
+  await userModel.updateOne({ _id: member._id }, { $set: set });
+  res.send({ ...records, ...(number && { phoneNumber: number }), ...(set.organiser ? { organiser, events: set.events } : {}) });
 });
 
 /** Corrects a team member's name or email. The email is also their username; the password is not touched. */

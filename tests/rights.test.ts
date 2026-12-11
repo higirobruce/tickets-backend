@@ -108,6 +108,7 @@ const ROUTES: Record<string, Access> = {
   "POST /admin/payments/:refId/verify": ["payments.manage"],
   "POST /admin/payments/:refId/release": ["payments.manage"],
 
+  "GET /admin/sales-organisers": ["merchants.view", "team.view"],
   "GET /admin/merchants": ["merchants.view", "team.view"],
   "POST /admin/merchants": ["merchants.manage"],
   "PUT /admin/merchants/:id": ["merchants.manage"],
@@ -129,6 +130,16 @@ const ROUTES: Record<string, Access> = {
   "PUT /organiser/users/:id/status": "organiser",
   "POST /organiser/users/:id/invite": "organiser",
   "DELETE /organiser/users/:id": "organiser",
+
+  // An organiser's own points of sale and merchant codes: for organisers and their people holding the right (tests/sales-owners.test.ts).
+  "GET /organiser/merchants": "organiser",
+  "POST /organiser/merchants": "organiser",
+  "PUT /organiser/merchants/:id": "organiser",
+  "DELETE /organiser/merchants/:id": "organiser",
+  "GET /organiser/points-of-sale": "organiser",
+  "POST /organiser/points-of-sale": "organiser",
+  "PUT /organiser/points-of-sale/:id": "organiser",
+  "DELETE /organiser/points-of-sale/:id": "organiser",
 
   "GET /agent/desk": ["desk"],
   "GET /agent/payments": ["desk"],
@@ -158,11 +169,11 @@ function declared() {
     const source = fs.readFileSync(path.join(dir, file), "utf8");
     for (const [, method, route] of source.matchAll(/router\.(get|post|put|patch|delete)\(\s*["'`]([^"'`]*)["'`]/g)) {
       const full = `${mounts[name]}${route === "/" ? "" : route}`;
-      // Merchants and points of sale share their routes.
-      const paths = name === "routeMerchants" ? ["/merchants", "/points-of-sale"].map((p) => full.replace("${kind.path}", p)) : [full];
+      // Merchants and points of sale share their routes, for the platform and for each organiser's own.
+      const paths = name === "routeMerchants" ? ["/admin", "/organiser"].flatMap((base) => ["/merchants", "/points-of-sale"].map((p) => full.replace("/admin", base).replace("${kind.path}", p))) : [full];
       for (const p of paths) found.push(`${method.toUpperCase()} ${p}`);
     }
-    if (name === "routeMerchants") for (const p of ["/merchants", "/points-of-sale"]) for (const m of ["GET", "POST"]) found.push(`${m} /admin${p}`);
+    if (name === "routeMerchants") for (const base of ["/admin", "/organiser"]) for (const p of ["/merchants", "/points-of-sale"]) for (const m of ["GET", "POST"]) found.push(`${m} ${base}${p}`);
   }
   return [...new Set(found)].sort();
 }
@@ -430,7 +441,7 @@ describe("adding a platform user", () => {
  */
 const platformWide = (key: string) =>
   /^\w+ \/(admin|agent)\b/.test(key) ||
-  ["GET /users", "GET /users/:id", "POST /users", "POST /users/:id/password", "PUT /users/staff/:id/desk", "GET /tickets", "GET /tickets/summary"].includes(key);
+  ["GET /users", "GET /users/:id", "POST /users", "POST /users/:id/password", "GET /tickets", "GET /tickets/summary"].includes(key);
 
 async function memberOf(organiser: { user: any }, rights: Right[], email = "worker@example.com") {
   const salt = generateSalt();

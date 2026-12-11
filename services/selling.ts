@@ -2,6 +2,7 @@ import { userModel } from "../models/users";
 import { merchantModel, pointOfSaleModel } from "../models/merchants";
 import { accountPhone } from "./accounts";
 import { msg } from "./i18n";
+import { merchantsFor } from "./salesOwners";
 
 /**
  * Whether buyers may pay on the website. Off unless ONLINE_PAYMENTS says otherwise: tickets are then
@@ -20,13 +21,14 @@ interface Contact {
 }
 
 /**
- * Where a buyer can go for an event's tickets: every point of sale, with how to reach the agents there who
+ * Where a buyer can go for an event's tickets: the organiser's points of sale and the platform's, with how to reach the agents there who
  * can sell this event (active, assigned to it and holding a merchant code to record the payment on).
  * Shown to anyone, so no agent is named: only the place, phone numbers and merchant names.
  */
 export async function sellingPoints(event: { _id: any; owner?: any }) {
   const [places, agents] = await Promise.all([
-    pointOfSaleModel.find(),
+    // The organiser's own, and the platform's that no organiser has been given yet.
+    pointOfSaleModel.find(merchantsFor(event.owner)),
     userModel
       .find({
         role: "agent",

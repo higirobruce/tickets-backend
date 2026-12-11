@@ -11,7 +11,7 @@ import eventsRoute from "./routes/routeEvents";
 import paymentsRoute from "./routes/routePayments";
 import ticketsRoute from "./routes/routeTickets";
 import adminRoute from "./routes/routeAdmin";
-import merchantsRoute from "./routes/routeMerchants";
+import merchantsRoute, { ownRouter as ownSalesRoute } from "./routes/routeMerchants";
 import platformUsersRoute from "./routes/routePlatformUsers";
 import organiserUsersRoute from "./routes/routeOrganiserUsers";
 import uploadsRoute from "./routes/routeUploads";
@@ -131,6 +131,7 @@ app.use("/tickets", ticketsRoute);
 // Before the other admin routes: only full admins decide who else works for the platform.
 app.use("/admin/platform-users", platformUsersRoute);
 app.use("/organiser/users", organiserUsersRoute);
+app.use("/organiser", ownSalesRoute);
 app.use("/admin", merchantsRoute);
 app.use("/admin", adminRoute);
 app.use("/agent", agentRoute);

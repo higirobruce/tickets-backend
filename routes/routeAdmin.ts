@@ -31,6 +31,14 @@ function addRevenue(into: Revenue, currency: string, amount: number, tickets: nu
   } else into.push({ currency, amount, tickets });
 }
 
+/** The organisers a merchant or point of sale can be given to: just their names, for whoever sets those up. */
+router.get("/sales-organisers", allow(["merchants.view", "team.view"]), async (req, res) => {
+  const people = await userModel.find({ role: "organiser" }).select("organisation firstName lastName status");
+  res.send(people
+    .map((o: any) => ({ _id: o._id, name: o.organisation || [o.firstName, o.lastName].filter(Boolean).join(" ") }))
+    .sort((a, b) => a.name.localeCompare(b.name)));
+});
+
 /** Platform-wide numbers plus one row per organiser. */
 router.get("/overview", allow(["organisers.view"]), async (req, res) => {
   const [organisers, eventsCount, [ticketTotals], revenue, perEvent, recentEvents] = await Promise.all([

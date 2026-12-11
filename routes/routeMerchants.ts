@@ -1,16 +1,29 @@
-import { Router, Request, Response } from "express";
+import { Router, Request, Response, NextFunction } from "express";
 import { allow, ensureUserAuthorized } from "../middleware/auth";
+import { holdsAny, type Right } from "../services/rights";
+import { ownerOf } from "../services/access";
+import { giveToOrganiser, organiserId } from "../services/salesOwners";
 import { merchantModel, pointOfSaleModel } from "../models/merchants";
 import { paymentModel, PaymentStatuses } from "../models/payments";
 import { userModel } from "../models/users";
 import { isObjectId } from "../services/slugs";
 import { msg, tr } from "../services/i18n";
 
-/** Merchant codes and points of sale, which admins keep. */
-const router = Router();
-// Whoever sets up agents picks from these lists, so seeing the team is enough to read them.
-const read = [ensureUserAuthorized, allow(["merchants.view", "team.view"])];
-const manage = [ensureUserAuthorized, allow(["merchants.manage"])];
+/**
+ * Merchant codes and points of sale. Admins keep all of them, each tied to an organiser; an organiser (and their
+ * people holding the right) keeps their own.
+ */
+const NO_ORGANISER = msg("Choose the organiser it is for");
+
+/** An organiser, or one of their people holding one of `rights`: for what is theirs alone. */
+const ownersOnly = (...rights: Right[]) => (req: Request, res: Response, next: NextFunction) =>
+  req.user && ownerOf(req.user) && (req.user.role === "organiser" || holdsAny(req.user, ...rights)) ? next() : res.status(403).send({ errorMessage: tr("You do not have access to this") });
+
+/** Who each organiser is called, by id. */
+async function organiserNames(ids: unknown[]) {
+  const people = await userModel.find({ _id: { $in: ids.filter(Boolean) }, role: "organiser" }).select("organisation firstName lastName");
+  return new Map(people.map((o: any) => [String(o._id), o.organisation || [o.firstName, o.lastName].filter(Boolean).join(" ")]));
+}
 
 /** A required line of text: trimmed, or null when it is blank, too long or not text. */
 const line = (value: unknown, max = 100) => {
@@ -77,42 +90,87 @@ const KINDS: Kind[] = [
   },
 ];
 
-for (const kind of KINDS) {
-  const view = (doc: any, agents = 0) => {
-    const { __v, createdAt, updatedAt, ...rest } = doc.toObject();
-    return { ...rest, agents };
-  };
-  const missing = (res: Response) => res.status(404).send({ errorMessage: tr(kind.missing) });
+/** The routes for the platform (`own` false, under /admin) or for one organiser's own records (`own` true, under /organiser). */
+function build(own: boolean) {
+  const router = Router();
+  // Whoever sets up agents picks from these lists, so seeing the team is enough to read them.
+  const read = own ? [ensureUserAuthorized, ownersOnly("merchants.view")] : [ensureUserAuthorized, allow(["merchants.view", "team.view"])];
+  const manage = own ? [ensureUserAuthorized, ownersOnly("merchants.manage")] : [ensureUserAuthorized, allow(["merchants.manage"])];
+  /** Whose records the caller sees: one organiser's, or everyone's. */
+  const scope = (req: Request): Record<string, unknown> => (own ? { organiser: ownerOf(req.user!) } : {});
 
-  async function save(req: Request, res: Response, id?: string) {
-    const input = kind.read(req.body);
-    if ("error" in input) return res.status(400).send({ errorMessage: input.error });
-    try {
-      const doc = id ? await kind.model.findByIdAndUpdate(id, { $set: input.set }, { returnDocument: "after" }) : await kind.model.create(input.set);
-      if (!doc) return missing(res);
-      res.status(id ? 200 : 201).send(view(doc, (await agentCounts(kind.assigned)).get(String(doc._id))));
-    } catch (err: any) {
-      if (err?.code === 11000) return res.status(409).send({ errorMessage: kind.duplicate && tr(kind.duplicate) });
-      throw err;
+  for (const kind of KINDS) {
+    const view = (doc: any, agents = 0, names?: Map<string, string>) => {
+      const { __v, createdAt, updatedAt, ...rest } = doc.toObject();
+      const owner = rest.organiser ? String(rest.organiser) : null;
+      return { ...rest, organiser: rest.organiser ?? null, ...(!own && { organiserName: owner ? names?.get(owner) ?? null : null }), agents };
+    };
+    const missing = (res: Response) => res.status(404).send({ errorMessage: tr(kind.missing) });
+
+    async function save(req: Request, res: Response, id?: string) {
+      const input = kind.read(req.body);
+      if ("error" in input) return res.status(400).send({ errorMessage: input.error });
+      const set: Record<string, unknown> = { ...input.set };
+      let give: string | null = null;
+      if (own) {
+        if (!id) set.organiser = ownerOf(req.user!);
+      } else if (id) {
+        // Left out (or blank), the organiser stays as it is: records from before organisers kept their own can be renamed first.
+        if (req.body?.organiser) {
+          give = await organiserId(req.body.organiser);
+          if (!give) return res.status(400).send({ errorMessage: tr(NO_ORGANISER) });
+        }
+      } else {
+        give = await organiserId(req.body?.organiser);
+        if (!give) return res.status(400).send({ errorMessage: tr(NO_ORGANISER) });
+        set.organiser = give;
+      }
+      try {
+        if (id) {
+          const found: any = await kind.model.findOne({ _id: id, ...scope(req) });
+          if (!found) return missing(res);
+          if (give && String(found.organiser ?? "") !== give) {
+            const why = await giveToOrganiser(kind.assigned, id, give, false);
+            if (why) return res.status(409).send({ errorMessage: why });
+            set.organiser = give;
+          }
+        }
+        const doc = id ? await kind.model.findOneAndUpdate({ _id: id, ...scope(req) }, { $set: set }, { returnDocument: "after" }) : await kind.model.create(set);
+        if (!doc) return missing(res);
+        if (id && give) await giveToOrganiser(kind.assigned, id, give, true);
+        const names = await organiserNames([doc.organiser]);
+        res.status(id ? 200 : 201).send(view(doc, (await agentCounts(kind.assigned)).get(String(doc._id)), names));
+      } catch (err: any) {
+        if (err?.code === 11000) return res.status(409).send({ errorMessage: kind.duplicate && tr(kind.duplicate) });
+        throw err;
+      }
     }
-  }
 
-  router.get(kind.path, ...read, async (req, res) => {
-    const [docs, agents] = await Promise.all([kind.model.find().sort({ name: 1, _id: 1 }), agentCounts(kind.assigned)]);
-    res.send(docs.map((d: any) => view(d, agents.get(String(d._id)))));
-  });
-  router.post(kind.path, ...manage, (req, res) => save(req, res));
-  router.put(`${kind.path}/:id`, ...manage, (req, res) => (isObjectId(String(req.params.id)) ? save(req, res, String(req.params.id)) : missing(res)));
-  router.delete(`${kind.path}/:id`, ...manage, async (req, res) => {
-    const id = String(req.params.id);
-    if (!isObjectId(id) || !(await kind.model.exists({ _id: id }))) return missing(res);
-    const reason = await kind.inUse(id);
-    if (reason) return res.status(409).send({ errorMessage: reason });
-    await kind.model.deleteOne({ _id: id });
-    // A removed code is taken from its agents; payments keep their own record of it.
-    if (kind.assigned === "merchants") await userModel.updateMany({ merchants: id }, { $pull: { merchants: id } });
-    res.send({ removed: true });
-  });
+    router.get(kind.path, ...read, async (req, res) => {
+      // The platform may look at one organiser's, or at the ones with no organiser yet.
+      const wanted = String(req.query.organiser ?? "");
+      const filter = own ? scope(req) : wanted === "none" ? { organiser: null } : isObjectId(wanted) ? { organiser: wanted } : {};
+      const [docs, agents] = await Promise.all([kind.model.find(filter).sort({ name: 1, _id: 1 }), agentCounts(kind.assigned)]);
+      const names = own ? undefined : await organiserNames(docs.map((d: any) => d.organiser));
+      res.send(docs.map((d: any) => view(d, agents.get(String(d._id)), names)));
+    });
+    router.post(kind.path, ...manage, (req, res) => save(req, res));
+    router.put(`${kind.path}/:id`, ...manage, (req, res) => (isObjectId(String(req.params.id)) ? save(req, res, String(req.params.id)) : missing(res)));
+    router.delete(`${kind.path}/:id`, ...manage, async (req, res) => {
+      const id = String(req.params.id);
+      if (!isObjectId(id) || !(await kind.model.exists({ _id: id, ...scope(req) }))) return missing(res);
+      const reason = await kind.inUse(id);
+      if (reason) return res.status(409).send({ errorMessage: reason });
+      await kind.model.deleteOne({ _id: id });
+      // A removed code is taken from its agents; payments keep their own record of it.
+      if (kind.assigned === "merchants") await userModel.updateMany({ merchants: id }, { $pull: { merchants: id } });
+      res.send({ removed: true });
+    });
+  }
+  return router;
 }
 
-export default router;
+/** An organiser's own, under /organiser. */
+export const ownRouter = build(true);
+
+export default build(false);

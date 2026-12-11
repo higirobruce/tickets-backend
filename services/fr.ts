@@ -169,6 +169,13 @@ const lines: Record<string, string> = {
   "Point of sale not found": "Point de vente introuvable",
   "Choose the agent's point of sale": "Choisissez le point de vente de l'agent",
   "Choose at least one merchant code": "Choisissez au moins un code marchand",
+  "Choose the organiser it is for": "Choisissez l'organisateur concerné",
+  "Choose an organiser from the list": "Choisissez un organisateur dans la liste",
+  "A point of sale and merchant codes of different organisers cannot be mixed": "Un point de vente et des codes marchands d'organisateurs différents ne peuvent pas être mélangés",
+  "Choose from your own points of sale and merchant codes": "Choisissez parmi vos propres points de vente et codes marchands",
+  "{count} agent(s) of another organiser work with it. Move them first": "{count} agent(s) d'un autre organisateur y travaillent. Déplacez-les d'abord",
+  "{count} agent(s) also use records of another organiser. Move them first": "{count} agent(s) utilisent aussi des éléments d'un autre organisateur. Déplacez-les d'abord",
+  "To manage agents you also need the right to manage points of sale and merchants": "Pour gérer les agents, il faut aussi le droit de gérer les points de vente et les marchands",
 
   // Staff badges
   "Badge not found": "Badge introuvable",
