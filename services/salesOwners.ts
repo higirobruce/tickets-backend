@@ -36,7 +36,8 @@ export async function ownersOfDesk(pointOfSale: string, merchants: string[], cha
 /**
  * An agent's point of sale and merchant codes as sent, and the organiser they then belong to, or why they cannot
  * be used. An organiser (`own`) uses only their own records. The platform may use anyone's, as long as they are
- * one organiser's, and then the agent becomes that organiser's.
+ * one organiser's, and then the agent becomes that organiser's. It may also name the organiser, even to move an agent
+ * from one to another, as long as the records are that organiser's or nobody's.
  */
 export async function agentAssignment(body: any, own?: string, agentOrganiser?: string | null): Promise<{ error: string } | { pointOfSale: string; merchants: string[]; organiser?: string }> {
   const pointOfSale = String(body?.pointOfSale ?? "");
@@ -53,8 +54,10 @@ export async function agentAssignment(body: any, own?: string, agentOrganiser?: 
   const asked = body?.organiser ? await organiserId(body.organiser) : null;
   if (body?.organiser && !asked) return { error: tr("Choose an organiser from the list") };
   if (asked && owners.length && owners[0] !== asked) return { error: tr(MIXED_OWNERS) };
-  // An agent already working for an organiser keeps them, and cannot use another organiser's records.
-  if (agentOrganiser && owners.length && owners[0] !== agentOrganiser) return { error: tr(MIXED_OWNERS) };
+  // An agent already working for an organiser keeps them, unless the platform moves them, and cannot use
+  // another organiser's records.
+  const moving = Boolean(asked && agentOrganiser && asked !== agentOrganiser);
+  if (agentOrganiser && !moving && owners.length && owners[0] !== agentOrganiser) return { error: tr(MIXED_OWNERS) };
   const organiser = owners[0] ?? asked ?? agentOrganiser ?? undefined;
   return { pointOfSale, merchants, ...(organiser && { organiser }) };
 }

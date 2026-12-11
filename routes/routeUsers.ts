@@ -198,8 +198,8 @@ router.put("/staff/:id/desk", ensureUserAuthorized, allowOwn(["team.manage"], "o
   const { organiser, ...records } = assignment;
   const number = phoneNumber && { countryCode: String(phoneNumber.countryCode), phone: String(phoneNumber.phone) };
   const set: Record<string, unknown> = { ...records, ...(number && { phoneNumber: number }) };
-  // An agent of nobody who now works with one organiser's records becomes theirs, with only that organiser's events.
-  if (organiser && !member.organiser) {
+  // An agent who now works for another organiser, or for one after none, keeps only that organiser's events.
+  if (organiser && organiser !== String(member.organiser ?? "")) {
     const own = await eventModel.find({ owner: organiser }).distinct("_id");
     set.organiser = organiser;
     set.events = (member.events || []).filter((e: any) => own.some((o: any) => String(o) === String(e)));

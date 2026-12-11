@@ -255,7 +255,7 @@ describe("agents belong to the organiser whose records they use", () => {
     expect(saved.events.map(String)).toEqual([dbId(w.a._id)]);
   });
 
-  it("links an agent of nobody to an organiser in one step, with only that organiser's events", async () => {
+  it("links an agent of nobody to an organiser in one step, and the platform can move them to another", async () => {
     const w = await world();
     const desk = { pointOfSale: String(w.legacyPlace._id), merchants: [String(w.legacyCode._id)] };
     const agent = (await api().post("/users/staff").set(w.as).send(agentBody({ events: [w.a._id, w.b._id], ...desk }))).body;
@@ -264,9 +264,19 @@ describe("agents belong to the organiser whose records they use", () => {
     const saved: any = await userModel.findById(dbId(agent._id));
     expect(String(saved.organiser)).toBe(dbId(w.two.user._id));
     expect(saved.events.map(String)).toEqual([dbId(w.b._id)]);
-    // The records stay unassigned, and the agent cannot then be moved to another organiser while they use them.
+    // The platform can move them to another organiser while their records are nobody's: only that organiser's events stay.
+    await userModel.updateOne({ _id: dbId(agent._id) }, { $set: { events: [dbId(w.a._id), dbId(w.b._id)] } });
     expect((await api().put(`/users/staff/${agent._id}/desk`).set(w.as).send({ ...desk, organiser: w.one.user._id })).status).toBe(200);
-    expect(String(((await userModel.findById(dbId(agent._id))) as any).organiser)).toBe(dbId(w.two.user._id));
+    const moved: any = await userModel.findById(dbId(agent._id));
+    expect(String(moved.organiser)).toBe(dbId(w.one.user._id));
+    expect(moved.events.map(String)).toEqual([dbId(w.a._id)]);
+    // Not while their records belong to the organiser they leave, nor for an organiser who does not exist.
+    const mine = (await w.own(w.one).add("points-of-sale", { name: "Kiosk", address: "A" })).body;
+    const code = (await w.own(w.one).add("merchants", { code: "111111", name: "One Ltd" })).body;
+    expect((await api().put(`/users/staff/${agent._id}/desk`).set(w.as).send({ pointOfSale: mine._id, merchants: [code._id] })).status).toBe(200);
+    expect((await api().put(`/users/staff/${agent._id}/desk`).set(w.as).send({ pointOfSale: mine._id, merchants: [code._id], organiser: w.two.user._id })).status).toBe(400);
+    expect((await api().put(`/users/staff/${agent._id}/desk`).set(w.as).send({ pointOfSale: mine._id, merchants: [code._id], organiser: "nonsense" })).status).toBe(400);
+    expect(String(((await userModel.findById(dbId(agent._id))) as any).organiser)).toBe(dbId(w.one.user._id));
   });
 
   it("gives a member the agents of their organiser only with the right to the sales points", async () => {
