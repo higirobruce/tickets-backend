@@ -57,8 +57,8 @@ export function ticketsCancelledText(lang: Language, eventTitle: string | undefi
   const which = refs.length <= 3 ? refs.join(", ") : `${refs.length} ${fr ? "billets" : "tickets"}`;
   const title = clip(eventTitle, 30);
   return fr
-    ? `TikEventz : billet annulé pour ${title}. Non valable : ${which}. Contactez l'organisateur pour toute question.`
-    : `TikEventz: ticket cancelled for ${title}. No longer valid: ${which}. Contact the organiser if you have a question.`;
+    ? `TikEventz : ${refs.length === 1 ? "billet annulé" : "billets annulés"} pour ${title}. Non valable : ${which}. Contactez l'organisateur pour toute question.`
+    : `TikEventz: ${refs.length === 1 ? "ticket" : "tickets"} cancelled for ${title}. No longer valid: ${which}. Contact the organiser if you have a question.`;
 }
 
 /** A reversed payment: which tickets stopped working. No refund is promised, since TikEventz moves no money. */
