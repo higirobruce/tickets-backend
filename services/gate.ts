@@ -10,6 +10,7 @@ import { ENTRY_OPENS_HOURS, endOf, entryRefusal } from "./eventTiming";
 import { formatDateTime } from "./format";
 import { currentLocale, tr } from "./i18n";
 import { keyFromScan, ticketQuery } from "./ticketCodes";
+import { cancelledMessage } from "./cancelTickets";
 
 /**
  * Gates that work without a connection. Before the event a phone downloads the event's tickets (the pack);
@@ -123,7 +124,7 @@ async function decide(user: AuthUser, eventId: string, item: Admission, sid: str
     return kept(deny("other-event", tr("This ticket is for {there}, not {here}", { there: there?.title || tr("another event"), here: here?.title || tr("this event") })));
   }
 
-  if (existing.status === Statuses.reversed) return kept(deny("reversed", tr("This ticket was cancelled: its payment was reversed")));
+  if (existing.status === Statuses.reversed) return kept(deny("reversed", cancelledMessage(existing)));
 
   const event: any = await eventModel.findById(eventId);
   const entry = entryOf(existing, event);

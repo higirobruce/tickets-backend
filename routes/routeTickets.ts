@@ -17,6 +17,7 @@ import { currentLocale, failureText, msg, tr } from "../services/i18n";
 import { entryRefusal } from "../services/eventTiming";
 import { admitPeople, entryOf, hasGroups, peopleCount } from "../services/entry";
 import { gatePack, MAX_SYNC, syncAdmissions } from "../services/gate";
+import { cancelledMessage } from "../services/cancelTickets";
 
 let router = Router();
 
@@ -47,7 +48,6 @@ async function publicTicket(ticket: any) {
 }
 
 const NOT_ASSIGNED = msg("You are not assigned to this event");
-const REVERSED = msg("This ticket was cancelled: its payment was reversed");
 
 /** Selling agents have no business with the gate or with ticket lists. */
 const gateRoles = allowOwn(["scan"], "organiser", "staff");
@@ -98,7 +98,7 @@ const consume = async (req: Request, res: Response) => {
   if (!(await mayHandle(req.user!, existing))) {
     return res.status(403).send({ errorMessage: tr("This ticket is not for one of your events") });
   }
-  if (existing.status === Statuses.reversed) return res.status(409).send({ errorMessage: tr(REVERSED), refusal: "reversed" });
+  if (existing.status === Statuses.reversed) return res.status(409).send({ errorMessage: cancelledMessage(existing), refusal: "reversed" });
   const event = existing.event ? await eventModel.findById(existing.event) : null;
   const closed = entryClosed(existing, event);
   if (closed) return res.status(409).send(closed);
@@ -142,7 +142,7 @@ const scan = (admit: boolean) => async (req: Request, res: Response) => {
   const entry = entryOf(existing, found);
   const group = entry.admits > 1;
   // Said whether the gate is looking or admitting.
-  if (existing.status === Statuses.reversed) return res.status(409).send({ errorMessage: tr(REVERSED), refusal: "reversed", ticket: existing, event, admitted: false });
+  if (existing.status === Statuses.reversed) return res.status(409).send({ errorMessage: cancelledMessage(existing), refusal: "reversed", ticket: existing, event, admitted: false });
   if (!admit) return res.send({ ticket: existing, event, admitted: false, ...(group && { entry }) });
   const closed = entryClosed(existing, found);
   if (closed) return res.status(409).send({ ...closed, ticket: existing, event, admitted: false });
