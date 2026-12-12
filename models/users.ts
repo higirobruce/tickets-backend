@@ -38,6 +38,8 @@ export const userSchema = new mongoose.Schema(
     // member: an organiser's own person, with the rights below, on that organiser's events. organiser: event owner. staff: gate. agent: confirms merchant payments.
     // Accounts created before roles existed have none and are treated as admin.
     role: { type: String, enum: ["admin", "platform", "member", "organiser", "staff", "agent"] },
+    /** An organiser the platform has set to view only: they can look at everything of theirs but change nothing. */
+    viewOnly: { type: Boolean, default: undefined },
     /** Platform users and members only (services/rights). */
     rights: { type: [String], default: undefined },
     /** Who gave which rights, and when. */

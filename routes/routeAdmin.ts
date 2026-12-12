@@ -182,6 +182,21 @@ router.put("/users/:id/profile", allow(["organisers.manage"]), async (req, res) 
 });
 
 /**
+ * Sets an organiser to view only, or back to full access. They keep their login and see all of theirs, and the server
+ * refuses everything else they try (middleware/auth). Takes effect on their next request, so no logging out is needed.
+ */
+router.put("/users/:id/view-only", allow(["organisers.manage"]), async (req, res) => {
+  const id = String(req.params.id);
+  const user: any = mongoose.Types.ObjectId.isValid(id) ? await userModel.findById(id) : null;
+  if (!user) return res.status(404).send({ errorMessage: tr("User not found") });
+  if (roleOf(user) !== "organiser") return res.status(400).send({ errorMessage: tr("Only organisers can be set to view only") });
+  if (typeof req.body?.viewOnly !== "boolean") return res.status(400).send({ errorMessage: tr("Say whether the account is view only") });
+  user.viewOnly = req.body.viewOnly || undefined;
+  await user.save();
+  res.send({ ...publicUser(user), status: statusOf(user) });
+});
+
+/**
  * Full admins may activate or deactivate anyone. A platform user: organisers and their members with that right, and the gate
  * staff or agents they may manage. Never another platform user or an admin.
  */

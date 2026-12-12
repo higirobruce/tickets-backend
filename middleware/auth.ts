@@ -4,7 +4,7 @@ import mongoose from "mongoose";
 import { databaseId, publicId } from "../services/publicIds";
 import { userModel } from "../models/users";
 import { BLOCKED_MESSAGES, blockedReason } from "../services/accounts";
-import { tr } from "../services/i18n";
+import { msg, tr } from "../services/i18n";
 import { Right, canAny, holdsAny, memberRights } from "../services/rights";
 
 /**
@@ -24,6 +24,8 @@ export interface AuthUser {
   /** The events gate staff and agents are assigned to. */
   events?: string[];
   allEvents?: boolean;
+  /** Can look but not change: every request that is not a read is refused. */
+  viewOnly?: boolean;
   /** The merchant codes an agent confirms payments for. */
   merchants?: string[];
   email?: string;
@@ -98,6 +100,9 @@ export function publicUser(user: any) {
   return plain;
 }
 
+const READS = new Set(["GET", "HEAD", "OPTIONS"]);
+export const VIEW_ONLY_MESSAGE = msg("This account can only view. Ask the platform to give you full access.");
+
 /**
  * Checks the login token, then reads the account itself, so deactivating, removing or changing an
  * account takes effect on its next request rather than when the token expires.
@@ -123,7 +128,7 @@ export async function ensureUserAuthorized(
   // Logins made before stand-ins carry the id itself; they work until they expire.
   const id = databaseId(payload.sub) ?? String(payload.sub);
   const account: any = mongoose.isValidObjectId(id)
-    ? await userModel.findById(id).select("role rights status organiser events allEvents merchants email firstName lastName passwordSet").lean()
+    ? await userModel.findById(id).select("role rights status organiser events allEvents merchants email firstName lastName passwordSet viewOnly").lean()
     : null;
   if (!account) return res.status(401).send({ errorMessage: tr("Please log in again") });
   const blocked = await blockedReason(account);
@@ -132,6 +137,10 @@ export async function ensureUserAuthorized(
   const setAt = account.passwordSet?.at ? Math.floor(new Date(account.passwordSet.at).getTime() / 1000) : 0;
   if (setAt && payload.iat !== undefined && payload.iat < setAt) {
     return res.status(401).send({ errorMessage: tr("Your password was changed. Log in again with the new one."), accountBlocked: true });
+  }
+  // A view-only account may read and may change its own password; nothing else.
+  if (account.viewOnly && !READS.has(req.method) && !(req.method === "POST" && req.baseUrl === "/users" && req.path === "/password")) {
+    return res.status(403).send({ errorMessage: tr(VIEW_ONLY_MESSAGE) });
   }
   const role = roleOf(account);
   req.user = {
@@ -146,6 +155,7 @@ export async function ensureUserAuthorized(
     email: account.email,
     firstName: account.firstName,
     lastName: account.lastName,
+    viewOnly: Boolean(account.viewOnly),
   };
   next();
 }
