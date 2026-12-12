@@ -80,6 +80,19 @@ describe("cancelling complimentary tickets", () => {
     expect(String(sms[0][1])).toMatch(/([A-Z0-9]{4}-[A-Z0-9]{4}(, )?){3}/);
   });
 
+  it("words the message for one ticket or several", async () => {
+    const { cancel, ids } = await world();
+    const all = await ids();
+    await cancel({ ids: [all[4]], reason: "Issued by mistake" });
+    await cancel({ ids: all.slice(0, 2), reason: "Issued by mistake" });
+    await mail.flush();
+    const subjects = mail.sent.filter((m) => /cancelled/i.test(m.subject)).map((m) => m.subject.split(":")[0]).sort();
+    expect(subjects).toEqual(["Ticket cancelled", "Tickets cancelled"]);
+    const texts = smsMock.mock.calls.map(([, text]) => String(text)).filter((x) => /cancelled|annulé/.test(x));
+    expect(texts.some((x) => /: (ticket cancelled|billet annulé)/.test(x))).toBe(true);
+    expect(texts.some((x) => /: (tickets cancelled|billets annulés)/.test(x))).toBe(true);
+  });
+
   it("refuses paid tickets, used ones, ones already cancelled and ones of another event, changing nothing", async () => {
     const { cancel, ids, sold, event } = await world();
     const all = await ids();
