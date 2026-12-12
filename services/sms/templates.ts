@@ -51,6 +51,16 @@ export function paymentRejectedText(lang: Language, transactionId: string) {
     : `TikEventz: payment ${transactionId} could not be confirmed. No ticket was issued. Contact us if you paid.`;
 }
 
+/** Complimentary tickets the organiser cancelled. */
+export function ticketsCancelledText(lang: Language, eventTitle: string | undefined, refs: string[]) {
+  const fr = lang === "fr" || lang === "rn";
+  const which = refs.length <= 3 ? refs.join(", ") : `${refs.length} ${fr ? "billets" : "tickets"}`;
+  const title = clip(eventTitle, 30);
+  return fr
+    ? `TikEventz : billet annulé pour ${title}. Non valable : ${which}. Contactez l'organisateur pour toute question.`
+    : `TikEventz: ticket cancelled for ${title}. No longer valid: ${which}. Contact the organiser if you have a question.`;
+}
+
 /** A reversed payment: which tickets stopped working. No refund is promised, since TikEventz moves no money. */
 export function paymentReversedText(lang: Language, eventTitle: string | undefined, refs: string[]) {
   const fr = lang === "fr" || lang === "rn";

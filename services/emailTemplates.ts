@@ -43,6 +43,9 @@ const COPY = {
     reversedSubject: (title: string) => `Billets annulés : ${title}`,
     reversedBody: (id: string, title: string) => `Le paiement ${id} pour ${title} a été annulé. Les billets ci-dessous ne sont plus valables et ne seront pas acceptés à l'entrée.`,
     reversedAsk: "Une question ? Contactez-nous.",
+    cancelledSubject: (title: string) => `Billet annulé : ${title}`,
+    cancelledBody: (title: string) => `L'organisateur a annulé un billet pour ${title}. Les billets ci-dessous ne sont plus valables et ne seront pas acceptés à l'entrée.`,
+    cancelledAsk: "Une question ? Contactez l'organisateur.",
     newSubject: (who: string) => `Nouvel organisateur en attente : ${who}`,
     newBody: "Un nouvel organisateur s'est inscrit et attend son activation.",
     newButton: "Voir les comptes",
@@ -83,6 +86,9 @@ const COPY = {
     reversedSubject: (title: string) => `Tickets cancelled: ${title}`,
     reversedBody: (id: string, title: string) => `Payment ${id} for ${title} has been reversed. The tickets below are no longer valid and will not be accepted at the gate.`,
     reversedAsk: "Questions? Contact us.",
+    cancelledSubject: (title: string) => `Ticket cancelled: ${title}`,
+    cancelledBody: (title: string) => `The organiser has cancelled a ticket for ${title}. The tickets below are no longer valid and will not be accepted at the gate.`,
+    cancelledAsk: "Questions? Contact the organiser.",
     newSubject: (who: string) => `New organiser waiting: ${who}`,
     newBody: "A new organiser has signed up and is waiting to be activated.",
     newButton: "Review accounts",
@@ -235,6 +241,17 @@ export function paymentRejectedEmail(lang: EmailLanguage, transactionId: string)
   return { subject: t.rejectedSubject(transactionId), text: body, html: shell(lang, { preheader: body, body: p(escape(body)) }) };
 }
 
+
+export function ticketsCancelledEmail(lang: EmailLanguage, o: { eventTitle?: string; refs: string[] }): Built {
+  const t = COPY[lang];
+  const title = o.eventTitle || "TikEventz";
+  const body = t.cancelledBody(title);
+  return {
+    subject: t.cancelledSubject(title),
+    text: `${body}\n\n${o.refs.join("\n")}\n\n${t.cancelledAsk}`,
+    html: shell(lang, { preheader: body, body: `${p(escape(body))}${p(o.refs.map(escape).join("<br>"), "font-family:'Courier New',monospace;font-weight:700;text-decoration:line-through")}${p(escape(t.cancelledAsk))}` }),
+  };
+}
 
 export function paymentReversedEmail(lang: EmailLanguage, o: { eventTitle?: string; refs: string[]; transactionId: string }): Built {
   const t = COPY[lang];

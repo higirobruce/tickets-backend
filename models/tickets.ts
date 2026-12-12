@@ -51,6 +51,8 @@ export const ticketSchema = new mongoose.Schema(
     /** Issued by the organiser for free (press, guests); never counted as revenue. */
     complimentary: { type: Boolean, default: false },
     note: String,
+    /** Who cancelled it, when and why: complimentary tickets cancelled by the organiser. */
+    cancellation: { by: { type: mongoose.Types.ObjectId, ref: "users" }, at: Date, reason: String },
     /** "sent" | "unrouted" (no SMS route for the phone's country) | "none" (no phone). */
     smsStatus: String,
     /** Where the ticket's SMS went (digits, with the country code). Tickets bought online also hold it in `payment`. */

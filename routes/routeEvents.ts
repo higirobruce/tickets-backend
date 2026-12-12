@@ -30,6 +30,7 @@ import { EMAIL_NEEDED, MAX_EMAIL_RESENDS, emailConfigured, emailTickets, ticketE
 import { formatStamp } from "../services/format";
 import { csvFile } from "../services/csv";
 import { failureText, msg, tr } from "../services/i18n";
+import { cancelComplimentary, cancelledMessage } from "../services/cancelTickets";
 
 let router = Router();
 
@@ -197,6 +198,19 @@ router.get("/:id/tickets/printable", ensureUserAuthorized, async (req, res) => {
   }
 });
 
+/** Takes back complimentary tickets issued by mistake. Paid tickets are reversed with their payment, never here. */
+router.post("/:id/tickets/cancel", ensureUserAuthorized, async (req, res) => {
+  const event: any = await loadManagedEvent(req, res, "complimentary");
+  if (!event) return;
+  try {
+    const result = await cancelComplimentary(event._id, req.user!, req.body || {});
+    res.status(result.code).send(result.body);
+  } catch (err) {
+    console.error("Cancelling tickets failed:", err);
+    res.status(500).send({ errorMessage: tr("The tickets could not be cancelled. Try again") });
+  }
+});
+
 /** The chosen complimentary tickets as a PDF to print and cut: four to an A4 page. Paid tickets are never printed. */
 router.post("/:id/tickets/print", ensureUserAuthorized, async (req, res) => {
   const event: any = await loadManagedEvent(req, res, "complimentary");
@@ -260,7 +274,7 @@ async function loadTicket(req: Request, res: Response, event: any) {
 /** A reversed ticket is never sent to anyone again. Answers and returns true for one. */
 function refuseReversed(res: Response, ticket: any) {
   if (ticket.status !== "reversed") return false;
-  res.status(409).send({ errorMessage: tr("This ticket was cancelled: its payment was reversed") });
+  res.status(409).send({ errorMessage: cancelledMessage(ticket) });
   return true;
 }
 

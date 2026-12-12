@@ -51,6 +51,7 @@ const ROUTES: Record<string, Access> = {
   "GET /events/:id/tickets": ["attendees.view"],
   "GET /events/:id/tickets/printable": ["complimentary"],
   "POST /events/:id/tickets/print": ["complimentary"],
+  "POST /events/:id/tickets/cancel": ["complimentary"],
   "GET /events/:id/tickets/:key/sms": ["attendees.view"],
   "POST /events/:id/tickets/:key/sms": ["attendees.manage"],
   "POST /events/:id/tickets/:key/email": ["attendees.manage"],
