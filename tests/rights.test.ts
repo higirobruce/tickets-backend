@@ -103,6 +103,7 @@ const ROUTES: Record<string, Access> = {
   "GET /admin/overview": ["organisers.view"],
   "PUT /admin/users/:id": [],
   "PUT /admin/users/:id/profile": ["organisers.manage"],
+  "PUT /admin/users/:id/view-only": ["organisers.manage"],
   "PUT /admin/users/:id/status": ["organisers.manage", "team.manage"], // each only for its own accounts
   "GET /admin/payments": ["payments.view"],
   "GET /admin/payments.csv": ["payments.view"],
